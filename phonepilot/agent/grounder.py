@@ -1,0 +1,145 @@
+"""Grounder: turns observations into the next action decision.
+
+Two implementations: FakeGrounder (scripted, for tests/offline) and
+OpenRouterGrounder (vision model via the OpenRouter chat API).
+"""
+from __future__ import annotations
+
+import base64
+import json
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+import httpx
+
+from phonepilot.protocol import Action, UiTree
+
+SYSTEM_PROMPT = """You are the decision core of a phone-automation agent.
+You see the phone's current screen (a UI element dump and a screenshot).
+Available actions and params:
+  tap {x, y}                       - tap absolute pixel coordinates
+  swipe {x1, y1, x2, y2, ms}       - swipe gesture
+  text {text}                      - type text into the focused field
+  key {code}                       - code is BACK, HOME, or ENTER
+  launch {package}                 - launch an app by package name
+Respond with ONLY minified JSON, no markdown:
+{"action": {"type": "...", "params": {...}}, "done": false, "answer": "", "thought": "..."}
+Rules:
+- If the goal names an app, start with a launch action.
+- Prefer tapping elements you can see in the UI dump (use their bounds' center).
+- When the goal is achieved, set done=true and put a short summary in answer.
+- One action per response."""
+
+
+@dataclass
+class Decision:
+    action: Action | None
+    done: bool
+    answer: str = ""
+    thought: str = ""
+
+
+class GrounderError(RuntimeError):
+    """Raised when the vision model is unreachable or returns unusable output."""
+
+
+class Grounder(ABC):
+    @abstractmethod
+    def decide(self, goal: str, history: list[dict], tree: UiTree, screenshot_png: bytes) -> Decision:
+        """Decide the next action given the goal, prior steps, and observation."""
+
+
+class FakeGrounder(Grounder):
+    """Returns scripted decisions in order; raises IndexError when exhausted."""
+
+    def __init__(self, decisions: list[Decision]):
+        self.decisions = list(decisions)
+        self.calls: list[dict] = []
+
+    def decide(self, goal, history, tree, screenshot_png):
+        self.calls.append({"goal": goal, "history": list(history), "activity": tree.activity})
+        return self.decisions.pop(0)
+
+
+class OpenRouterGrounder(Grounder):
+    def __init__(self, model: str, api_key: str, base_url: str = "https://openrouter.ai/api/v1"):
+        self.model = model
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+
+    def _post(self, url: str, headers: dict, payload: dict) -> httpx.Response:
+        """POST helper; `_client` injection point for tests (MockTransport)."""
+        client = getattr(self, "_client", None)
+        if client is not None:
+            return client.post(url, headers=headers, json=payload)
+        return httpx.post(url, headers=headers, json=payload, timeout=60)
+
+    def decide(self, goal, history, tree, screenshot_png):
+        b64 = base64.b64encode(screenshot_png).decode()
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": _context_text(goal, history, tree)},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{b64}"},
+                    },
+                ],
+            },
+        ]
+        try:
+            resp = self._post(
+                f"{self.base_url}/chat/completions",
+                {"Authorization": f"Bearer {self.api_key}"},
+                {"model": self.model, "messages": messages, "max_tokens": 500},
+            )
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise GrounderError(f"vision model unreachable: {exc}") from exc
+        try:
+            content = resp.json()["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, ValueError) as exc:
+            raise GrounderError(f"unexpected model response shape: {exc}") from exc
+        return _parse_decision(content)
+
+
+def _context_text(goal: str, history: list[dict], tree: UiTree) -> str:
+    lines = [f"GOAL: {goal}", "", "PRIOR STEPS:"]
+    if history:
+        for h in history:
+            lines.append(f"- {h}")
+    else:
+        lines.append("- (none yet)")
+    lines += ["", "CURRENT SCREEN UI ELEMENTS:"]
+    for e in tree.elements:
+        l, t, r, b = e.bounds
+        label = e.text or e.content_desc or e.cls
+        lines.append(f"- id={e.id} '{label}' clickable={e.clickable} bounds=[{l},{t}][{r},{b}]")
+    if tree.activity:
+        lines.append(f"Activity: {tree.activity}")
+    return "\n".join(lines)
+
+
+def _parse_decision(content: str) -> Decision:
+    text = (content or "").strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.startswith("json"):
+            text = text[4:]
+        text = text.strip()
+    try:
+        start, end = text.index("{"), text.rindex("}")
+        payload = json.loads(text[start : end + 1])
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise GrounderError(f"unparseable model output: {content[:200]!r}") from exc
+    action = None
+    if isinstance(payload.get("action"), dict) and payload["action"].get("type"):
+        action = Action.from_dict(payload["action"])
+    return Decision(
+        action=action,
+        done=bool(payload.get("done")),
+        answer=str(payload.get("answer", "")),
+        thought=str(payload.get("thought", "")),
+    )

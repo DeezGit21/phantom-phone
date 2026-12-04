@@ -1,0 +1,154 @@
+"""ADB-backed PhoneProvider (the v1 dev harness).
+
+Runs adb over a subprocess. All shell interaction funnels through ``_run``,
+which tests override/monkeypatch so no adb binary or device is needed.
+"""
+from __future__ import annotations
+
+import re
+import shlex
+import subprocess
+import xml.etree.ElementTree as ET
+from typing import Any
+
+from phonepilot.phone.base import PhoneProvider
+from phonepilot.protocol import Action, ActionResult, Element, PhoneEvent, UiTree
+
+_KEYCODES = {"BACK": 4, "HOME": 3, "ENTER": 66}
+_BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+_FOCUS_RE = re.compile(r"mCurrentFocus=Window\{[^ ]* u0 ([^\s/]+)/([^\s}]+)")
+
+
+class AdbProvider(PhoneProvider):
+    """Drives one Android device over adb (USB serial or host:port)."""
+
+    def __init__(self, serial: str = "", adb_path: str = "adb", connect: str | None = None):
+        self.serial = serial
+        self.adb_path = adb_path
+        self.connect = connect
+        if connect:
+            rc, out, err = self._run(["connect", connect])
+            if rc != 0 or "connected" not in (out + err).lower():
+                raise ConnectionError(f"adb connect {connect} failed: {(out + err).strip()}")
+
+    # -- subprocess plumbing -------------------------------------------------
+    def _run(self, args: list[str], timeout: int = 20, binary: bool = False) -> tuple[int, Any, str]:
+        cmd = [self.adb_path]
+        if self.serial:
+            cmd += ["-s", self.serial]
+        cmd += args
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
+            return 1, b"" if binary else "", str(exc)
+        out = proc.stdout if binary else proc.stdout.decode("utf-8", errors="replace")
+        err = proc.stderr.decode("utf-8", errors="replace")
+        return proc.returncode, out, err
+
+    def _shell(self, command: str, timeout: int = 20) -> tuple[int, str, str]:
+        return self._run(["shell", command], timeout=timeout)
+
+    # -- PhoneProvider -------------------------------------------------------
+    def status(self) -> dict:
+        rc, out, _ = self._run(["shell", "dumpsys battery"])
+        battery = None
+        if rc == 0:
+            m = re.search(r"level:\s*(\d+)", out)
+            battery = int(m.group(1)) if m else None
+        rc2, dev_out, _ = self._shell('dumpsys window | grep -E "mCurrentFocus"')
+        activity = ""
+        package = ""
+        if rc2 == 0:
+            m = _FOCUS_RE.search(dev_out)
+            if m:
+                package, activity = m.group(1), m.group(2)
+        return {
+            "device": self.connect or self.serial or "adb",
+            "battery_pct": battery,
+            "current_app": package,
+            "activity": activity,
+            "protocol": "0.1",
+        }
+
+    def screenshot(self) -> bytes:
+        rc, out, err = self._run(["exec-out", "screencap", "-p"], timeout=30, binary=True)
+        if rc != 0 or not out:
+            raise RuntimeError(f"screencap failed: {err or 'empty output'}")
+        return out
+
+    def ui_tree(self) -> UiTree:
+        rc, out, _ = self._shell("uiautomator dump /dev/tty 2>/dev/null", timeout=30)
+        if rc != 0:
+            return UiTree(elements=[], activity="")
+        return _parse_uiautomator_xml(out)
+
+    def execute(self, action: Action) -> ActionResult:
+        p = action.params
+        try:
+            if action.type == "tap":
+                rc, _, err = self._shell(f"input tap {int(p['x'])} {int(p['y'])}")
+            elif action.type == "swipe":
+                rc, _, err = self._shell(
+                    f"input swipe {int(p['x1'])} {int(p['y1'])} {int(p['x2'])} {int(p['y2'])} {int(p.get('ms', 300))}"
+                )
+            elif action.type == "text":
+                rc, _, err = self._shell(f"input text {shlex.quote(p['text'])}")
+            elif action.type == "key":
+                code = _KEYCODES.get(str(p["code"]).upper())
+                if code is None:
+                    return ActionResult(ok=False, detail=f"unknown key: {p['code']}")
+                rc, _, err = self._shell(f"input keyevent {code}")
+            elif action.type == "launch":
+                pkg = p["package"]
+                rc, out, err = self._shell(
+                    f"monkey -p {shlex.quote(pkg)} -c android.intent.category.LAUNCHER 1"
+                )
+                if rc != 0 and "monkey aborted" in (out + err).lower():
+                    return ActionResult(ok=False, detail=f"cannot launch {pkg}")
+            else:
+                return ActionResult(ok=False, detail=f"unsupported action type: {action.type}")
+        except (KeyError, ValueError) as exc:
+            return ActionResult(ok=False, detail=f"bad params: {exc}")
+        if rc != 0:
+            return ActionResult(ok=False, detail=err.strip() or f"{action.type} failed (rc={rc})")
+        return ActionResult(ok=True, detail=f"{action.type} ok")
+
+    def drain_events(self) -> list[PhoneEvent]:
+        # v1: no direct event stream; MacroDroid POSTs events to the server.
+        return []
+
+
+def _parse_uiautomator_xml(xml_text: str) -> UiTree:
+    """Parse `uiautomator dump` XML; malformed/empty input -> empty tree."""
+    activity = ""
+    m = re.search(r'package="([^"]+)"', xml_text or "")
+    if m:
+        activity = m.group(1)
+    try:
+        root = ET.fromstring(xml_text.strip())
+    except ET.ParseError:
+        return UiTree(elements=[], activity=activity)
+    elements: list[Element] = []
+    counter = 0
+    for node in root.iter("node"):
+        bm = _BOUNDS_RE.match(node.get("bounds", ""))
+        if not bm:
+            continue
+        l, t, r, b = (int(g) for g in bm.groups())
+        if r <= l or b <= t:
+            continue
+        clickable = node.get("clickable") == "true"
+        if not (node.get("text") or node.get("content-desc") or clickable):
+            continue
+        elements.append(
+            Element(
+                id=counter,
+                text=node.get("text", ""),
+                content_desc=node.get("content-desc", ""),
+                cls=node.get("class", ""),
+                bounds=(l, t, r, b),
+                clickable=clickable,
+            )
+        )
+        counter += 1
+    return UiTree(elements=elements, activity=activity)
