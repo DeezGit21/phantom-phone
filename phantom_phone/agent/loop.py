@@ -46,6 +46,8 @@ class AgentLoop:
         final_screenshot = b""
 
         for step in range(1, max_steps + 1):
+            if self.provider.ensure_awake():
+                history.append("step 0: screen was off; device woken before observing")
             tree = self.provider.ui_tree()
             screenshot = self.provider.screenshot()
             activity_before = tree.activity or self.provider.status().get("activity", "")

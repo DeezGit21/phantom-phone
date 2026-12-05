@@ -33,5 +33,9 @@ class PhoneProvider(ABC):
     def drain_events(self) -> list[PhoneEvent]:
         """Return and clear queued phone events (notifications etc.)."""
 
+    def ensure_awake(self) -> bool:  # noqa: B027 - optional capability
+        """Wake the display if it is asleep. Returns True if a wake was issued."""
+        return False
+
     def close(self) -> None:  # noqa: B027 - optional cleanup
         pass

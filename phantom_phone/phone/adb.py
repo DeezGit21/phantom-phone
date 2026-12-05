@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import shlex
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 from typing import Any
 
@@ -48,6 +49,20 @@ class AdbProvider(PhoneProvider):
 
     def _shell(self, command: str, timeout: int = 20) -> tuple[int, str, str]:
         return self._run(["shell", command], timeout=timeout)
+
+    # -- screen state ---------------------------------------------------------
+    def screen_is_on(self) -> bool:
+        _, out, _ = self._shell("dumpsys power", timeout=10)
+        return "mWakefulness=Awake" in out
+
+    def ensure_awake(self) -> bool:
+        """Wake the display if it is off so commands land on a lit screen."""
+        if self.screen_is_on():
+            return False
+        self._shell("input keyevent 224", timeout=10)  # KEYCODE_WAKEUP
+        self._shell("wm dismiss-keyguard", timeout=10)
+        time.sleep(1.5)
+        return True
 
     # -- PhoneProvider -------------------------------------------------------
     def status(self) -> dict:
@@ -99,6 +114,7 @@ class AdbProvider(PhoneProvider):
 
     def execute(self, action: Action) -> ActionResult:
         p = action.params
+        self.ensure_awake()
         try:
             if action.type == "tap":
                 rc, _, err = self._shell(f"input tap {int(p['x'])} {int(p['y'])}")
