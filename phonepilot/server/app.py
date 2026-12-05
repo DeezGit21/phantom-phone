@@ -57,7 +57,7 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
                 img = Image.open(io.BytesIO(png))
                 if img.width > max_w:
                     ratio = max_w / img.width
-                    img = img.resize((max_w, int(img.height * ratio)), Image.LANCZOS)
+                    img = img.resize((max_w, int(img.height * ratio)), Image.Resampling.LANCZOS)
                     buf = io.BytesIO()
                     img.convert("RGB").save(buf, format="JPEG", quality=80)
                     return Response(content=buf.getvalue(), media_type="image/jpeg")
