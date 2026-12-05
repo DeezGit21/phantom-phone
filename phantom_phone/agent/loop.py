@@ -31,6 +31,8 @@ class GoalResult:
     answer: str
     steps: list[StepLog] = field(default_factory=list)
     final_screenshot: bytes = b""
+    history: list[str] = field(default_factory=list)
+    paused: bool = False
 
 
 class AgentLoop:
@@ -39,13 +41,30 @@ class AgentLoop:
         self.grounder = grounder
 
     def run(self, goal: str, max_steps: int = 15, autonomy: str = "autonomous",
-            on_step=None) -> GoalResult:
-        history: list[str] = []
+            on_step=None, history: list[str] | None = None, steps_done: int = 0,
+            control=None) -> GoalResult:
+        """Run the perceive-act loop.
+
+        ``history``/``steps_done`` let a paused goal resume where it left off.
+        ``control`` is an optional callable polled at each step boundary,
+        returning None to continue, "pause" to suspend, or "cancel" to abort.
+        """
+        history = list(history or [])
         steps: list[StepLog] = []
         consecutive_failures = 0
         final_screenshot = b""
 
-        for step in range(1, max_steps + 1):
+        for step in range(steps_done + 1, max_steps + 1):
+            if control is not None:
+                cmd = control()
+                if cmd == "cancel":
+                    return GoalResult(ok=False, answer=f"cancelled by user after step {step - 1}",
+                                      steps=steps, history=history,
+                                      final_screenshot=self.provider.screenshot())
+                if cmd == "pause":
+                    return GoalResult(ok=False, answer=f"paused after step {step - 1}",
+                                      steps=steps, history=history, paused=True,
+                                      final_screenshot=self.provider.screenshot())
             if self.provider.ensure_awake():
                 history.append("step 0: screen was off; device woken before observing")
             tree = self.provider.ui_tree()
@@ -55,22 +74,26 @@ class AgentLoop:
                 decision = self.grounder.decide(goal, history, tree, screenshot)
             except GrounderError as exc:
                 return GoalResult(ok=False, answer=f"grounder failure: {exc}",
-                                  steps=steps, final_screenshot=self.provider.screenshot())
+                                  steps=steps, history=history,
+                                  final_screenshot=self.provider.screenshot())
 
             if decision.done:
                 return GoalResult(ok=True, answer=decision.answer or "goal achieved",
-                                  steps=steps, final_screenshot=screenshot)
+                                  steps=steps, history=history,
+                                  final_screenshot=screenshot)
 
             if decision.action is None:
                 return GoalResult(ok=False, answer="model produced no action",
-                                  steps=steps, final_screenshot=screenshot)
+                                  steps=steps, history=history,
+                                  final_screenshot=screenshot)
 
             if autonomy == "supervised":
                 steps.append(StepLog(step=step, action=decision.action, ok=False,
                                      thought="awaiting-approval",
                                      activity_before=activity_before, activity_after=activity_before))
                 return GoalResult(ok=False, answer=f"supervised: approval needed for {decision.action.to_dict()}",
-                                  steps=steps, final_screenshot=screenshot)
+                                  steps=steps, history=history,
+                                  final_screenshot=screenshot)
 
             result = self.provider.execute(decision.action)
             activity_after = self.provider.status().get("activity", "")
@@ -89,13 +112,15 @@ class AgentLoop:
                         ok=False,
                         answer=f"stuck after {consecutive_failures} consecutive failed actions; "
                                f"last failure: {result.detail}",
-                        steps=steps, final_screenshot=self.provider.screenshot(),
+                        steps=steps, history=history,
+                        final_screenshot=self.provider.screenshot(),
                     )
             else:
                 consecutive_failures = 0
 
         return GoalResult(ok=False, answer=f"step budget exhausted after {max_steps} steps",
-                          steps=steps, final_screenshot=self.provider.screenshot())
+                          steps=steps, history=history,
+                          final_screenshot=self.provider.screenshot())
 
 
 def run_goal(provider: PhoneProvider, grounder: Grounder, goal: str,

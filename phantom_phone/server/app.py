@@ -83,29 +83,14 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
         result: ActionResult = provider.execute(act)
         return {"ok": result.ok, "detail": result.detail}
 
-    goal_state: dict = {"running": False, "goal": None, "steps": [], "ok": None,
-                        "answer": None, "started": None, "finished": None}
+    goal_state: dict = {
+        "running": False, "paused": False, "goal": None, "steps": [], "ok": None,
+        "answer": None, "started": None, "finished": None,
+        "cancel_requested": False, "pause_requested": False,
+        "history": [], "steps_done": 0, "autonomy": "autonomous", "max_steps": 15,
+    }
 
-    @app.post("/goal", dependencies=[Depends(require_token)])
-    def start_goal(body: dict) -> dict:
-        goal = (body or {}).get("goal")
-        if not goal or not isinstance(goal, str):
-            raise HTTPException(status_code=400, detail="goal (string) required")
-        if goal_state["running"]:
-            raise HTTPException(status_code=409, detail="a goal is already running")
-        if not os.environ.get("OPENROUTER_API_KEY"):
-            raise HTTPException(status_code=503, detail="OPENROUTER_API_KEY not configured on gateway")
-        autonomy = (body or {}).get("autonomy", "autonomous")
-        if autonomy not in ("autonomous", "supervised"):
-            raise HTTPException(status_code=422, detail="autonomy must be autonomous|supervised")
-        try:
-            max_steps = int((body or {}).get("max_steps", 15))
-        except (TypeError, ValueError):
-            raise HTTPException(status_code=422, detail="max_steps must be an int")
-
-        goal_state.update(running=True, goal=goal, steps=[], ok=None, answer=None,
-                          started=time.time(), finished=None)
-
+    def _spawn_goal_worker() -> None:
         def worker() -> None:
             try:
                 from phantom_phone.agent.grounder import OpenRouterGrounder
@@ -121,16 +106,38 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
                         "thought": step_log.thought, "action": act_dict,
                     })
 
+                def control() -> str | None:
+                    if goal_state["cancel_requested"]:
+                        return "cancel"
+                    if goal_state["pause_requested"]:
+                        return "pause"
+                    return None
+
                 loop = AgentLoop(provider, grounder)
-                result = loop.run(goal, max_steps=max_steps, autonomy=autonomy, on_step=record)
-                goal_state["ok"] = result.ok
-                goal_state["answer"] = result.answer
-                # the loop only records executed actions; surface the terminal decision too
-                next_step = goal_state["steps"][-1]["step"] + 1 if goal_state["steps"] else 1
-                goal_state["steps"].append({
-                    "step": next_step, "ok": result.ok, "thought": "done",
-                    "action": None, "answer": result.answer,
-                })
+                result = loop.run(goal_state["goal"], max_steps=goal_state["max_steps"],
+                                  autonomy=goal_state["autonomy"], on_step=record,
+                                  history=goal_state["history"],
+                                  steps_done=goal_state["steps_done"],
+                                  control=control)
+                goal_state["history"] = result.history
+                goal_state["steps_done"] += len([s for s in result.steps if s.action is not None])
+                if result.paused:
+                    goal_state["paused"] = True
+                    goal_state["answer"] = result.answer
+                    next_step = goal_state["steps"][-1]["step"] + 1 if goal_state["steps"] else 1
+                    goal_state["steps"].append({
+                        "step": next_step, "ok": None, "thought": "paused",
+                        "action": None, "answer": result.answer,
+                    })
+                else:
+                    goal_state["ok"] = result.ok
+                    goal_state["answer"] = result.answer
+                    # the loop only records executed actions; surface the terminal decision too
+                    next_step = goal_state["steps"][-1]["step"] + 1 if goal_state["steps"] else 1
+                    goal_state["steps"].append({
+                        "step": next_step, "ok": result.ok, "thought": "done",
+                        "action": None, "answer": result.answer,
+                    })
             except Exception as exc:  # noqa: BLE001 — worker must never die silently
                 goal_state["ok"] = False
                 goal_state["answer"] = f"server error: {exc}"
@@ -139,17 +146,78 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
                 goal_state["finished"] = time.time()
 
         threading.Thread(target=worker, daemon=True).start()
+
+    @app.post("/goal", dependencies=[Depends(require_token)])
+    def start_goal(body: dict) -> dict:
+        goal = (body or {}).get("goal")
+        if not goal or not isinstance(goal, str):
+            raise HTTPException(status_code=400, detail="goal (string) required")
+        if goal_state["running"]:
+            raise HTTPException(status_code=409, detail="a goal is already running")
+        if goal_state["paused"]:
+            raise HTTPException(status_code=409,
+                                detail="a goal is paused; resume or cancel it first")
+        if not os.environ.get("OPENROUTER_API_KEY"):
+            raise HTTPException(status_code=503, detail="OPENROUTER_API_KEY not configured on gateway")
+        autonomy = (body or {}).get("autonomy", "autonomous")
+        if autonomy not in ("autonomous", "supervised"):
+            raise HTTPException(status_code=422, detail="autonomy must be autonomous|supervised")
+        try:
+            max_steps = int((body or {}).get("max_steps", 15))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="max_steps must be an int")
+
+        goal_state.update(running=True, paused=False, goal=goal, steps=[], ok=None, answer=None,
+                          started=time.time(), finished=None,
+                          cancel_requested=False, pause_requested=False,
+                          history=[], steps_done=0, autonomy=autonomy, max_steps=max_steps)
+        _spawn_goal_worker()
         return {"started": True, "goal": goal, "autonomy": autonomy}
 
     @app.get("/goal/status", dependencies=[Depends(require_token)])
     def goal_status() -> dict:
         return dict(goal_state)
 
+    @app.post("/goal/pause", dependencies=[Depends(require_token)])
+    def pause_goal() -> dict:
+        if not goal_state["running"]:
+            raise HTTPException(status_code=409, detail="no goal is running")
+        goal_state["pause_requested"] = True
+        # cooperative: takes effect at the next step boundary (an in-flight
+        # adb action / vision call is allowed to finish first)
+        return {"ok": True, "pausing": True}
+
+    @app.post("/goal/resume", dependencies=[Depends(require_token)])
+    def resume_goal() -> dict:
+        if goal_state["running"]:
+            raise HTTPException(status_code=409, detail="a goal is already running")
+        if not goal_state["paused"]:
+            raise HTTPException(status_code=409, detail="no paused goal to resume")
+        if not os.environ.get("OPENROUTER_API_KEY"):
+            raise HTTPException(status_code=503, detail="OPENROUTER_API_KEY not configured on gateway")
+        goal_state.update(running=True, paused=False, ok=None, answer=None,
+                          cancel_requested=False, pause_requested=False, finished=None)
+        _spawn_goal_worker()
+        return {"resumed": True, "goal": goal_state["goal"], "steps_done": goal_state["steps_done"]}
+
     @app.post("/goal/cancel", dependencies=[Depends(require_token)])
     def cancel_goal() -> dict:
-        # cooperative: the loop keeps the provider busy; we mark the request so the
-        # next step check can abort. v1 keeps it simple — report unsupported loudly.
-        raise HTTPException(status_code=501, detail="cancel not supported yet; wait for the goal to finish")
+        if goal_state["running"]:
+            goal_state["cancel_requested"] = True
+            goal_state["pause_requested"] = False
+            # cooperative: takes effect at the next step boundary
+            return {"ok": True, "cancelling": True}
+        if goal_state["paused"]:
+            # discard the paused goal outright
+            goal_state.update(paused=False, ok=False, answer="cancelled (paused goal discarded)",
+                              finished=time.time())
+            next_step = goal_state["steps"][-1]["step"] + 1 if goal_state["steps"] else 1
+            goal_state["steps"].append({
+                "step": next_step, "ok": False, "thought": "done",
+                "action": None, "answer": "cancelled (paused goal discarded)",
+            })
+            return {"ok": True, "cancelled": True}
+        raise HTTPException(status_code=409, detail="no goal is running or paused")
 
     @app.get("/events", dependencies=[Depends(require_token)])
     def drain_events() -> dict:
