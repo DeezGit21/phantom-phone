@@ -6,14 +6,21 @@ import os
 import subprocess
 from pathlib import Path
 
-CONFIG_PATH = Path.home() / ".config" / "phonepilot" / "config.json"
+CONFIG_PATH = Path.home() / ".config" / "phantom-phone" / "config.json"
+_LEGACY_CONFIG_PATH = Path.home() / ".config" / "phonepilot" / "config.json"
 
 
 def load_config() -> dict:
-    try:
-        return json.loads(CONFIG_PATH.read_text())
-    except (OSError, ValueError):
-        return {}
+    # read the renamed phantom-phone config first, fall back to the
+    # pre-rename phonepilot location so old installs keep working
+    for path in (CONFIG_PATH, _LEGACY_CONFIG_PATH):
+        try:
+            return json.loads(path.read_text())
+        except ValueError:
+            return {}
+        except OSError:
+            continue
+    return {}
 
 
 def save_config(cfg: dict) -> None:
