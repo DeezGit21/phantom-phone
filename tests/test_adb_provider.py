@@ -20,7 +20,9 @@ def make(responses: dict | None = None) -> AdbProvider:
     p = AdbProvider(serial="FAKE", adb_path="/bin/false")
     table = responses or {}
     table.setdefault("exec-out screencap -p", (0, b"\x89PNGfake", ""))
-    table.setdefault("shell uiautomator dump /dev/tty 2>/dev/null", (0, SAMPLE_XML, ""))
+    table.setdefault("shell uiautomator dump /data/local/tmp/phonepilot_dump.xml 2>/dev/null", (0, "UI hierchary dumped to: /data/local/tmp/phonepilot_dump.xml", ""))
+    table.setdefault("shell cat /data/local/tmp/phonepilot_dump.xml 2>/dev/null", (0, SAMPLE_XML, ""))
+    table.setdefault("shell rm -f /data/local/tmp/phonepilot_dump.xml", (0, "", ""))
 
     def fake_run(args, timeout=20, binary=False):
         key = " ".join(args)
@@ -56,7 +58,7 @@ def test_ui_tree_parses_elements():
 
 
 def test_malformed_xml_returns_empty_tree():
-    p = make({"shell uiautomator dump /dev/tty 2>/dev/null": (0, "ERROR: could not get idle state", "")})
+    p = make({"shell uiautomator dump /data/local/tmp/phonepilot_dump.xml 2>/dev/null": (0, "ERROR: could not get idle state", "")})
     tree = p.ui_tree()
     assert tree.elements == []
 

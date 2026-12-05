@@ -30,6 +30,7 @@ class AdbProvider(PhoneProvider):
             rc, out, err = self._run(["connect", connect])
             if rc != 0 or "connected" not in (out + err).lower():
                 raise ConnectionError(f"adb connect {connect} failed: {(out + err).strip()}")
+            self.serial = self.serial or connect
 
     # -- subprocess plumbing -------------------------------------------------
     def _run(self, args: list[str], timeout: int = 20, binary: bool = False) -> tuple[int, Any, str]:
@@ -74,13 +75,27 @@ class AdbProvider(PhoneProvider):
         rc, out, err = self._run(["exec-out", "screencap", "-p"], timeout=30, binary=True)
         if rc != 0 or not out:
             raise RuntimeError(f"screencap failed: {err or 'empty output'}")
+        # Some OEM screencaps print warnings (e.g. Samsung "Multiple displays")
+        # to stdout before the PNG bytes — strip anything before the magic.
+        if not out.startswith(b"\x89PNG"):
+            idx = out.find(b"\x89PNG")
+            if idx == -1:
+                raise RuntimeError(f"screencap output has no PNG data ({len(out)} bytes)")
+            out = out[idx:]
         return out
 
     def ui_tree(self) -> UiTree:
-        rc, out, _ = self._shell("uiautomator dump /dev/tty 2>/dev/null", timeout=30)
-        if rc != 0:
+        # /dev/tty dump returns only the status line on Samsung; write to a
+        # temp file on-device, cat it, then clean up.
+        dump_path = "/data/local/tmp/phonepilot_dump.xml"
+        rc, out, _ = self._shell(f"uiautomator dump {dump_path} 2>/dev/null", timeout=30)
+        if rc != 0 or "dumped to" not in out.lower():
             return UiTree(elements=[], activity="")
-        return _parse_uiautomator_xml(out)
+        rc2, xml, _ = self._shell(f"cat {dump_path} 2>/dev/null", timeout=30)
+        self._shell(f"rm -f {dump_path}", timeout=10)
+        if rc2 != 0 or "<hierarchy" not in xml:
+            return UiTree(elements=[], activity="")
+        return _parse_uiautomator_xml(xml)
 
     def execute(self, action: Action) -> ActionResult:
         p = action.params

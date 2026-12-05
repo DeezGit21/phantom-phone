@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from phonepilot.doctor import load_config  # noqa: E402
 from phonepilot.phone.adb import AdbProvider  # noqa: E402
 
 
@@ -25,7 +26,8 @@ def main() -> int:
     if not device_connected():
         print("SKIP: no adb device connected (pair first — see docs/PAIRING.md)")
         return 0
-    provider = AdbProvider()
+    connect = load_config().get("connect")
+    provider = AdbProvider(connect=connect)
     status = provider.status()
     print(f"status: {status}")
     shot = provider.screenshot()
