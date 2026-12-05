@@ -93,7 +93,7 @@ class OpenRouterGrounder(Grounder):
             resp = self._post(
                 f"{self.base_url}/chat/completions",
                 {"Authorization": f"Bearer {self.api_key}"},
-                {"model": self.model, "messages": messages, "max_tokens": 500},
+                {"model": self.model, "messages": messages, "max_tokens": 2000},
             )
             resp.raise_for_status()
         except httpx.HTTPError as exc:
