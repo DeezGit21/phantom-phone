@@ -2,7 +2,11 @@
 
 **Your AI agent, driving a real Android phone — observe, decide, act, verify.**
 
-![demo](media/demo.mp4)
+https://github.com/DeezGit21/phantom-phone/assets/demo.mp4
+
+<p align="center">
+  <img src="media/architecture.png" alt="Phantom Phone architecture: your agent → gateway server → agent runtime → ADB → Android phone" width="100%">
+</p>
 
 An agent sets a goal; Phantom Phone captures the screen (UI tree first, vision
 grounding when needed), decides the next step, taps/types/swipes, verifies the
@@ -17,25 +21,53 @@ step 4 [ok] {'type': 'tap', 'params': {'x': 1128, 'y': 264}} — Tapping the 'he
 OK: YouTube has been opened and 'Hermes agent' has been searched successfully.
 ```
 
+In this recorded run, the agent is told to read an incoming text and draft (not
+send) a reply — it opens Messages, reads the thread, taps the input field, and
+types the draft autonomously while the desktop pane mirrors every step live:
+
+<p align="center">
+  <img src="media/still-home.png" width="30%" alt="Live phone mirror in the desktop pane">
+  <img src="media/still-typing.png" width="30%" alt="Agent typing a draft reply in Messages">
+  <img src="media/still-done.png" width="30%" alt="Goal finished: draft typed, not sent">
+</p>
+
+## Works with any agent — no framework required
+
+The gateway is a plain REST server with bearer auth. Any LLM agent that can
+make HTTP calls can drive your phone — Claude, GPT, n8n, LangGraph, a shell
+script. The bundled perceive-act loop (Mode 1 below) is just the reference
+implementation:
+
+1. **Zero code** — `phantom-phone goal "..."` runs the full autonomous loop
+   with any OpenRouter vision model.
+2. **Raw REST** — give your agent the `GET /screenshot`, `GET /ui-tree`,
+   `POST /action`, `POST /goal` tools; curl examples and an OpenAI-style tool
+   schema in [docs/INTEGRATE.md](docs/INTEGRATE.md).
+3. **As a library** — `AgentLoop(provider, grounder)` embeds in your own
+   runtime; the loop never touches ADB directly, only the provider interface.
+
 ## Design principles
 
 - **Protocol-first:** the phone↔backend protocol (`docs/PROTOCOL.md`) is the
-  core artifact. Any agent backend can implement it. Hermes is just the first
-  reference implementation — bring your own LLM/agent.
+  core artifact. Any agent backend can implement it. The bundled runtime is
+  just the first reference implementation — bring your own LLM/agent.
 - **Phone side is swappable:** v1 talks ADB (dev/enthusiast setup); the v2
   product client is a KMP app. The brain never changes.
 - **Per-flow autonomy:** safe flows run autonomous, risky flows supervised.
 - **Fail-closed gateway:** every server route requires a bearer token
   (`PHANTOM_PHONE_TOKEN`); unset token → all authed routes refuse (403).
+- **Control mid-run:** pause, resume, or cancel a running goal at any step
+  boundary; the phone screen auto-wakes if it was asleep.
 
 ## Quickstart (once a device is paired)
 
 ```bash
-pip install -e ".[server]"
+pip install "phantom-phone[server]"
 phantom-phone doctor          # checks adb, pairing, connectivity
 phantom-phone snap            # screenshot of the connected phone
 phantom-phone dump            # readable UI tree (labels + tap coordinates)
 phantom-phone goal "open YouTube and search for Hermes agent"   # autonomous loop (needs OPENROUTER_API_KEY)
+phantom-phone serve --host 127.0.0.1 --port 8765                # REST gateway for your own agent
 ```
 
 Set `PHANTOM_PHONE_VISION_MODEL` to swap the grounding VLM (default
@@ -54,18 +86,28 @@ Set `PHANTOM_PHONE_VISION_MODEL` to swap the grounding VLM (default
 
 | Piece | Path | Role |
 |---|---|---|
-| Protocol models | `phantom-phone/protocol.py` | shared message types |
-| Phone providers | `phantom-phone/phone/` | ADB + mock implementations |
-| Gateway server | `phantom-phone/server/` | HTTP surface for any backend |
-| Agent runtime | `phantom-phone/agent/` | perceive-act loop + VLM grounder |
-| Hermes skill | `hermes_skill/` | reference backend integration |
+| Protocol models | `phantom_phone/protocol.py` | shared message types |
+| Phone providers | `phantom_phone/phone/` | ADB + mock implementations |
+| Gateway server | `phantom_phone/server/` | HTTP surface for any backend |
+| Agent runtime | `phantom_phone/agent/` | perceive-act loop + VLM grounder |
+| Wire format | `docs/PROTOCOL.md` | the core artifact (v2-compatible) |
+
+## Security
+
+- Bearer-token auth on every route; fails closed if the token is unset.
+- Bind to a private interface or reverse-proxy it — don't expose the token to
+  the open internet as-is.
+- FLAG_SECURE screens (banking, DRM) screenshot black — an Android platform
+  restriction, documented in `docs/PAIRING.md`.
+- Supervised mode proposes every action and executes nothing.
 
 ## Status
 
 v1 is live-tested end-to-end on a physical device (screenshot capture, UI-tree
-grounding, taps/typing/keys, autonomous goals with verification). See
-`docs/specs/` and `docs/plans/` for design and the task breakdown. Roadmap:
-event-driven triggers via MacroDroid, KMP phone client, multi-app sessions.
+grounding, taps/typing/keys, autonomous goals with verification, pause/resume/
+cancel). See `docs/specs/` for the design. Roadmap: MCP server wrapper, Docker
+packaging, PyPI release, event-driven triggers via MacroDroid, KMP phone
+client, multi-app sessions.
 
 ## License
 

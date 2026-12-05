@@ -1,0 +1,124 @@
+# Using Phantom Phone with any agent (no framework required)
+
+Phantom Phone is protocol-first: the gateway is a plain REST server with bearer
+auth, so **any** LLM agent that can make HTTP calls can drive your phone.
+Hermes, Claude, GPT, n8n, LangGraph, AutoGen, a 50-line Python script — the
+phone doesn't care what the brain is.
+
+Three integration modes, easiest first:
+
+---
+
+## Mode 1 — zero code: use the bundled agent loop
+
+The repo ships a complete perceive-act loop with VLM grounding. You only need
+an [OpenRouter](https://openrouter.ai) API key (or swap in any OpenAI-compatible
+endpoint):
+
+```bash
+pip install "phantom-phone[server]"
+export OPENROUTER_API_KEY=sk-or-...
+phantom-phone goal "open YouTube and search for lo-fi beats"
+```
+
+That's it — the agent screenshots the screen, reasons over it with a vision
+model, taps/types/swipes, verifies each step, and reports with screenshot
+proof. Useful flags:
+
+```bash
+phantom-phone goal "..." --autonomy supervised   # propose actions, execute nothing
+phantom-phone goal "..." --max-steps 25          # raise the step budget
+```
+
+`PHANTOM_PHONE_VISION_MODEL` swaps the grounding model (default
+`google/gemini-3.5-flash`).
+
+---
+
+## Mode 2 — raw REST: point any agent at the gateway
+
+Run the gateway once:
+
+```bash
+export PHANTOM_PHONE_TOKEN=$(openssl rand -hex 24)
+phantom-phone serve --host 127.0.0.1 --port 8765
+```
+
+Every route except `/health` requires `Authorization: Bearer $PHANTOM_PHONE_TOKEN`
+(fail-closed: unset token = every authed route refuses). Now give your agent
+these tools, however it defines them:
+
+| Operation | Call |
+|---|---|
+| See the screen | `GET /screenshot` → PNG (`?max_w=480` → small JPEG) |
+| Read the UI | `GET /ui-tree` → elements with bounds + activity |
+| Device status | `GET /status` → battery, current app |
+| Act | `POST /action` `{"type":"tap","params":{"x":538,"y":2266}}` — also `swipe`, `text`, `key`, `launch` |
+| Full autonomy | `POST /goal` `{"goal":"...","autonomy":"autonomous","max_steps":15}` |
+| Watch progress | `GET /goal/status` → step log |
+| Pause / resume / stop | `POST /goal/pause` · `POST /goal/resume` · `POST /goal/cancel` |
+
+curl examples:
+
+```bash
+T="Authorization: Bearer $PHANTOM_PHONE_TOKEN"
+curl -s -H "$T" http://127.0.0.1:8765/status
+curl -s -H "$T" -o screen.png http://127.0.0.1:8765/screenshot
+curl -s -H "$T" -H "Content-Type: application/json" \
+  -d '{"type":"launch","params":{"package":"com.google.android.youtube"}}' \
+  http://127.0.0.1:8765/action
+curl -s -H "$T" -H "Content-Type: application/json" \
+  -d '{"goal":"open YouTube and search for lo-fi beats"}' \
+  http://127.0.0.1:8765/goal
+curl -s -H "$T" -X POST http://127.0.0.1:8765/goal/cancel
+```
+
+This is all a ChatGPT action, an OpenAI function-calling loop, or an n8n
+workflow needs. A minimal OpenAI-style tool schema for the `action` route:
+
+```json
+{"type": "function", "function": {"name": "phone_action", "description":
+ "Tap, swipe, type, press a key, or launch an app on the user's Android phone",
+ "parameters": {"type": "object", "properties": {
+   "type": {"type": "string", "enum": ["tap", "swipe", "text", "key", "launch"]},
+   "x": {"type": "integer"}, "y": {"type": "integer"},
+   "text": {"type": "string"}, "key": {"type": "string"},
+   "package": {"type": "string"}}, "required": ["type"]}}}
+```
+
+Your model decides the tool call; your code forwards it to `POST /action` and
+returns `{"ok": ..., "detail": ...}` as the tool result. Attach
+`GET /screenshot` output as a vision input for full closed-loop grounding.
+
+---
+
+## Mode 3 — embed as a library
+
+```python
+from phantom_phone.phone.adb import AdbProvider
+from phantom_phone.agent.loop import AgentLoop
+from phantom_phone.agent.grounder import OpenRouterGrounder
+
+provider = AdbProvider(connect="192.0.2.50:43219")
+grounder = OpenRouterGrounder(model="google/gemini-3.5-flash", api_key="sk-or-...")
+result = AgentLoop(provider, grounder).run("open YouTube and search for lo-fi beats")
+print(result.ok, result.answer)
+```
+
+The loop consumes only the `PhoneProvider` interface — mock it, wrap it, or
+implement your own transport (that's what the v2 KMP client does).
+
+---
+
+## Remote setups
+
+The gateway and the agent don't have to run on the same machine as the phone —
+wireless debugging works over your LAN or any overlay network (e.g. Tailscale).
+Bind the gateway to a private interface, or put it behind a reverse proxy;
+the bearer token is the only auth layer, so don't expose it to the open
+internet as-is.
+
+## Coming next
+
+- An MCP server wrapper (one-line integration for Claude Desktop/Code and other
+  MCP clients) — see the roadmap in the README.
