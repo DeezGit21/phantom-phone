@@ -7,6 +7,10 @@ authed route returns 403.
 """
 from __future__ import annotations
 
+import os
+import threading
+import time
+
 import fastapi
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import Response
@@ -78,6 +82,74 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
             raise HTTPException(status_code=422, detail=f"bad action: {exc}") from exc
         result: ActionResult = provider.execute(act)
         return {"ok": result.ok, "detail": result.detail}
+
+    goal_state: dict = {"running": False, "goal": None, "steps": [], "ok": None,
+                        "answer": None, "started": None, "finished": None}
+
+    @app.post("/goal", dependencies=[Depends(require_token)])
+    def start_goal(body: dict) -> dict:
+        goal = (body or {}).get("goal")
+        if not goal or not isinstance(goal, str):
+            raise HTTPException(status_code=400, detail="goal (string) required")
+        if goal_state["running"]:
+            raise HTTPException(status_code=409, detail="a goal is already running")
+        if not os.environ.get("OPENROUTER_API_KEY"):
+            raise HTTPException(status_code=503, detail="OPENROUTER_API_KEY not configured on gateway")
+        autonomy = (body or {}).get("autonomy", "autonomous")
+        if autonomy not in ("autonomous", "supervised"):
+            raise HTTPException(status_code=422, detail="autonomy must be autonomous|supervised")
+        try:
+            max_steps = int((body or {}).get("max_steps", 15))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="max_steps must be an int")
+
+        goal_state.update(running=True, goal=goal, steps=[], ok=None, answer=None,
+                          started=time.time(), finished=None)
+
+        def worker() -> None:
+            try:
+                from phonepilot.agent.grounder import OpenRouterGrounder
+                from phonepilot.agent.loop import AgentLoop
+
+                model = os.environ.get("PHONEPILOT_VISION_MODEL", "google/gemini-3.5-flash")
+                grounder = OpenRouterGrounder(model=model, api_key=os.environ["OPENROUTER_API_KEY"])
+
+                def record(step_log) -> None:
+                    act_dict = step_log.action.to_dict() if step_log.action is not None else None
+                    goal_state["steps"].append({
+                        "step": step_log.step, "ok": step_log.ok,
+                        "thought": step_log.thought, "action": act_dict,
+                    })
+
+                loop = AgentLoop(provider, grounder)
+                result = loop.run(goal, max_steps=max_steps, autonomy=autonomy, on_step=record)
+                goal_state["ok"] = result.ok
+                goal_state["answer"] = result.answer
+                # the loop only records executed actions; surface the terminal decision too
+                next_step = goal_state["steps"][-1]["step"] + 1 if goal_state["steps"] else 1
+                goal_state["steps"].append({
+                    "step": next_step, "ok": result.ok, "thought": "done",
+                    "action": None, "answer": result.answer,
+                })
+            except Exception as exc:  # noqa: BLE001 — worker must never die silently
+                goal_state["ok"] = False
+                goal_state["answer"] = f"server error: {exc}"
+            finally:
+                goal_state["running"] = False
+                goal_state["finished"] = time.time()
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"started": True, "goal": goal, "autonomy": autonomy}
+
+    @app.get("/goal/status", dependencies=[Depends(require_token)])
+    def goal_status() -> dict:
+        return dict(goal_state)
+
+    @app.post("/goal/cancel", dependencies=[Depends(require_token)])
+    def cancel_goal() -> dict:
+        # cooperative: the loop keeps the provider busy; we mark the request so the
+        # next step check can abort. v1 keeps it simple — report unsupported loudly.
+        raise HTTPException(status_code=501, detail="cancel not supported yet; wait for the goal to finish")
 
     @app.get("/events", dependencies=[Depends(require_token)])
     def drain_events() -> dict:

@@ -38,7 +38,8 @@ class AgentLoop:
         self.provider = provider
         self.grounder = grounder
 
-    def run(self, goal: str, max_steps: int = 15, autonomy: str = "autonomous") -> GoalResult:
+    def run(self, goal: str, max_steps: int = 15, autonomy: str = "autonomous",
+            on_step=None) -> GoalResult:
         history: list[str] = []
         steps: list[StepLog] = []
         consecutive_failures = 0
@@ -74,6 +75,8 @@ class AgentLoop:
             steps.append(StepLog(step=step, action=decision.action, ok=result.ok,
                                  thought=decision.thought,
                                  activity_before=activity_before, activity_after=activity_after))
+            if on_step:
+                on_step(steps[-1])
             history.append(f"step {step}: {decision.action.to_dict()} -> "
                            f"{'ok' if result.ok else 'FAILED: ' + result.detail}")
 
@@ -94,10 +97,10 @@ class AgentLoop:
 
 
 def run_goal(provider: PhoneProvider, grounder: Grounder, goal: str,
-             max_steps: int = 15, autonomy: str = "autonomous") -> GoalResult:
+             max_steps: int = 15, autonomy: str = "autonomous", on_step=None) -> GoalResult:
     """Convenience one-shot entry point."""
     loop = AgentLoop(provider, grounder)
     try:
-        return loop.run(goal, max_steps=max_steps, autonomy=autonomy)
+        return loop.run(goal, max_steps=max_steps, autonomy=autonomy, on_step=on_step)
     finally:
         provider.close()
