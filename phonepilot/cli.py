@@ -70,7 +70,7 @@ def cmd_goal(args) -> int:
     if not api_key:
         print("FAIL: OPENROUTER_API_KEY not set")
         return 1
-    model = os.environ.get("PHONEPILOT_VISION_MODEL", "google/gemini-flash-latest")
+    model = os.environ.get("PHONEPILOT_VISION_MODEL", "google/gemini-3.5-flash")
     grounder = OpenRouterGrounder(model=model, api_key=api_key)
     result = run_goal(build_provider(args), grounder, args.goal,
                       max_steps=args.max_steps, autonomy=args.autonomy)
