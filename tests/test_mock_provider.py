@@ -1,6 +1,6 @@
 """Tests for the scripted MockProvider."""
-from phonepilot.phone.mock import MockProvider
-from phonepilot.protocol import Action, PhoneEvent
+from phantom_phone.phone.mock import MockProvider
+from phantom_phone.protocol import Action, PhoneEvent
 
 SCRIPT = {
     "home": {

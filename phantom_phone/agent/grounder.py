@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from phonepilot.protocol import Action, UiTree
+from phantom_phone.protocol import Action, UiTree
 
 SYSTEM_PROMPT = """You are the decision core of a phone-automation agent.
 You see the phone's current screen (a UI element dump and a screenshot).

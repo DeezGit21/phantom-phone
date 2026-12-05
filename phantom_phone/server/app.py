@@ -2,7 +2,7 @@
 
 The v1 server runs in-process with the provider (ADB harness on the same host);
 the wire format is identical to what a v2 remote phone gateway will serve.
-Auth is bearer-token based and FAILS CLOSED: if PHONEPILOT_TOKEN is unset, every
+Auth is bearer-token based and FAILS CLOSED: if PHANTOM_PHONE_TOKEN is unset, every
 authed route returns 403.
 """
 from __future__ import annotations
@@ -15,8 +15,8 @@ import fastapi
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import Response
 
-from phonepilot.phone.base import PhoneProvider
-from phonepilot.protocol import Action, ActionResult, PhoneEvent, UiTree
+from phantom_phone.phone.base import PhoneProvider
+from phantom_phone.protocol import Action, ActionResult, PhoneEvent, UiTree
 
 PROTOCOL_VERSION = "0.1"
 
@@ -108,8 +108,8 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
 
         def worker() -> None:
             try:
-                from phonepilot.agent.grounder import OpenRouterGrounder
-                from phonepilot.agent.loop import AgentLoop
+                from phantom_phone.agent.grounder import OpenRouterGrounder
+                from phantom_phone.agent.loop import AgentLoop
 
                 model = os.environ.get("PHONEPILOT_VISION_MODEL", "google/gemini-3.5-flash")
                 grounder = OpenRouterGrounder(model=model, api_key=os.environ["OPENROUTER_API_KEY"])

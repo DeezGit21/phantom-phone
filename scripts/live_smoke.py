@@ -12,8 +12,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from phonepilot.doctor import load_config  # noqa: E402
-from phonepilot.phone.adb import AdbProvider  # noqa: E402
+from phantom_phone.doctor import load_config  # noqa: E402
+from phantom_phone.phone.adb import AdbProvider  # noqa: E402
 
 
 def device_connected(adb: str = "adb") -> bool:
@@ -35,7 +35,7 @@ def main() -> int:
     print(f"screenshot: {len(shot)} bytes, PNG ok")
     tree = provider.ui_tree()
     print(f"ui_tree: {len(tree.elements)} elements, activity={tree.activity}")
-    result = provider.execute(__import__("phonepilot.protocol", fromlist=["Action"]).Action.key("HOME"))
+    result = provider.execute(__import__("phantom_phone.protocol", fromlist=["Action"]).Action.key("HOME"))
     assert result.ok, f"key HOME failed: {result.detail}"
     print("key HOME: ok")
     provider.close()

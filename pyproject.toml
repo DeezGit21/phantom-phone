@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "phonepilot"
+name = "phantom-phone"
 version = "0.1.0"
 description = "Protocol-first framework that lets any AI agent see and drive an Android phone"
 requires-python = ">=3.10"
@@ -14,10 +14,10 @@ server = ["fastapi>=0.110", "uvicorn>=0.29", "pillow>=10.0"]
 dev = ["pytest>=8", "fastapi>=0.110", "uvicorn>=0.29"]
 
 [project.scripts]
-phonepilot = "phonepilot.cli:main"
+phantom-phone = "phantom_phone.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["phonepilot*"]
+include = ["phantom_phone*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

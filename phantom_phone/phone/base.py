@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from phonepilot.protocol import Action, ActionResult, PhoneEvent, UiTree
+from phantom_phone.protocol import Action, ActionResult, PhoneEvent, UiTree
 
 
 class PhoneProvider(ABC):

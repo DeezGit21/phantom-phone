@@ -1,7 +1,7 @@
 """Tests for CLI dispatch and doctor behavior (no adb binary, no device)."""
 import pytest
 
-from phonepilot import cli, doctor
+from phantom_phone import cli, doctor
 
 
 def test_doctor_fails_without_adb(capsys):

@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from phonepilot.agent.grounder import Decision, Grounder, GrounderError
-from phonepilot.phone.base import PhoneProvider
-from phonepilot.protocol import Action, ActionResult
+from phantom_phone.agent.grounder import Decision, Grounder, GrounderError
+from phantom_phone.phone.base import PhoneProvider
+from phantom_phone.protocol import Action, ActionResult
 
 MAX_CONSECUTIVE_FAILURES = 3
 

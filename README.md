@@ -9,7 +9,7 @@ grounding when needed), decides the next step, taps/types/swipes, verifies the
 result, and reports back — with screenshot proof. No human touches the screen.
 
 ```text
-$ phonepilot goal --autonomy autonomous "open YouTube and search for Hermes agent"
+$ phantom-phone goal --autonomy autonomous "open YouTube and search for Hermes agent"
 step 1 [ok] {'type': 'launch', 'params': {'package': 'com.google.android.youtube'}} — Launching YouTube.
 step 2 [ok] {'type': 'tap', 'params': {'x': 2188, 'y': 163}} — Tapping the Search button.
 step 3 [ok] {'type': 'text', 'params': {'text': 'Hermes agent'}} — Typing 'Hermes agent'.
@@ -26,16 +26,16 @@ OK: YouTube has been opened and 'Hermes agent' has been searched successfully.
   product client is a KMP app. The brain never changes.
 - **Per-flow autonomy:** safe flows run autonomous, risky flows supervised.
 - **Fail-closed gateway:** every server route requires a bearer token
-  (`PHONEPILOT_TOKEN`); unset token → all authed routes refuse (403).
+  (`PHANTOM_PHONE_TOKEN`); unset token → all authed routes refuse (403).
 
 ## Quickstart (once a device is paired)
 
 ```bash
 pip install -e ".[server]"
-phonepilot doctor          # checks adb, pairing, connectivity
-phonepilot snap            # screenshot of the connected phone
-phonepilot dump            # readable UI tree (labels + tap coordinates)
-phonepilot goal "open YouTube and search for Hermes agent"   # autonomous loop (needs OPENROUTER_API_KEY)
+phantom-phone doctor          # checks adb, pairing, connectivity
+phantom-phone snap            # screenshot of the connected phone
+phantom-phone dump            # readable UI tree (labels + tap coordinates)
+phantom-phone goal "open YouTube and search for Hermes agent"   # autonomous loop (needs OPENROUTER_API_KEY)
 ```
 
 Set `PHONEPILOT_VISION_MODEL` to swap the grounding VLM (default
@@ -47,17 +47,17 @@ Set `PHONEPILOT_VISION_MODEL` to swap the grounding VLM (default
 2. Tap **Pair device with pairing code**, then run
    `adb pair <phone-ip>:<pairing-port> <code>` from this machine
    (full walkthrough: `docs/PAIRING.md`).
-3. `phonepilot doctor --connect <phone-ip>:<main-port>` connects and saves the
-   endpoint to `~/.config/phonepilot/config.json`.
+3. `phantom-phone doctor --connect <phone-ip>:<main-port>` connects and saves the
+   endpoint to `~/.config/phantom-phone/config.json`.
 
 ## Components
 
 | Piece | Path | Role |
 |---|---|---|
-| Protocol models | `phonepilot/protocol.py` | shared message types |
-| Phone providers | `phonepilot/phone/` | ADB + mock implementations |
-| Gateway server | `phonepilot/server/` | HTTP surface for any backend |
-| Agent runtime | `phonepilot/agent/` | perceive-act loop + VLM grounder |
+| Protocol models | `phantom-phone/protocol.py` | shared message types |
+| Phone providers | `phantom-phone/phone/` | ADB + mock implementations |
+| Gateway server | `phantom-phone/server/` | HTTP surface for any backend |
+| Agent runtime | `phantom-phone/agent/` | perceive-act loop + VLM grounder |
 | Hermes skill | `hermes_skill/` | reference backend integration |
 
 ## Status

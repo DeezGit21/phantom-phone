@@ -1,8 +1,8 @@
 """Scripted mock phone provider for tests and offline development."""
 from __future__ import annotations
 
-from phonepilot.phone.base import PhoneProvider
-from phonepilot.protocol import Action, ActionResult, Element, PhoneEvent, UiTree
+from phantom_phone.phone.base import PhoneProvider
+from phantom_phone.protocol import Action, ActionResult, Element, PhoneEvent, UiTree
 
 
 def _screen_from_spec(spec: dict) -> tuple[UiTree, str | None]:

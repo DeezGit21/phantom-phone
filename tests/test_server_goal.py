@@ -4,12 +4,12 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-import phonepilot.agent.grounder as grounder_module
-import phonepilot.server.app as app_module
-from phonepilot.agent.grounder import Decision, FakeGrounder
-from phonepilot.phone.mock import MockProvider
-from phonepilot.protocol import Action
-from phonepilot.server.app import create_app
+import phantom_phone.agent.grounder as grounder_module
+import phantom_phone.server.app as app_module
+from phantom_phone.agent.grounder import Decision, FakeGrounder
+from phantom_phone.phone.mock import MockProvider
+from phantom_phone.protocol import Action
+from phantom_phone.server.app import create_app
 from tests.test_server import SCRIPT, TOKEN
 
 

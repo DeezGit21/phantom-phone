@@ -4,14 +4,14 @@ import json
 import httpx
 import pytest
 
-from phonepilot.agent.grounder import (
+from phantom_phone.agent.grounder import (
     Decision,
     FakeGrounder,
     GrounderError,
     OpenRouterGrounder,
     _parse_decision,
 )
-from phonepilot.protocol import Action, Element, UiTree
+from phantom_phone.protocol import Action, Element, UiTree
 
 
 def test_fake_grounder_returns_script_and_records_calls():

@@ -1,8 +1,8 @@
 """Tests for AdbProvider, using a fake _run so no adb binary is required."""
 import pytest
 
-from phonepilot.phone.adb import AdbProvider, _parse_uiautomator_xml
-from phonepilot.protocol import Action
+from phantom_phone.phone.adb import AdbProvider, _parse_uiautomator_xml
+from phantom_phone.protocol import Action
 
 SAMPLE_XML = (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'

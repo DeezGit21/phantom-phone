@@ -11,8 +11,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 from typing import Any
 
-from phonepilot.phone.base import PhoneProvider
-from phonepilot.protocol import Action, ActionResult, Element, PhoneEvent, UiTree
+from phantom_phone.phone.base import PhoneProvider
+from phantom_phone.protocol import Action, ActionResult, Element, PhoneEvent, UiTree
 
 _KEYCODES = {"BACK": 4, "HOME": 3, "ENTER": 66}
 _BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")

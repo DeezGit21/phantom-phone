@@ -6,9 +6,9 @@ import os
 import sys
 import time
 
-from phonepilot.doctor import doctor as run_doctor, load_config
-from phonepilot.phone.adb import AdbProvider
-from phonepilot.phone.base import PhoneProvider
+from phantom_phone.doctor import doctor as run_doctor, load_config
+from phantom_phone.phone.adb import AdbProvider
+from phantom_phone.phone.base import PhoneProvider
 
 
 def build_provider(args: argparse.Namespace) -> PhoneProvider:
@@ -44,7 +44,7 @@ def cmd_dump(args) -> int:
 
 
 def cmd_action(args) -> int:
-    from phonepilot.protocol import Action
+    from phantom_phone.protocol import Action
 
     if args.command == "tap":
         act = Action.tap(args.x, args.y)
@@ -64,11 +64,11 @@ def cmd_action(args) -> int:
 
 def cmd_serve(args) -> int:
     import uvicorn
-    from phonepilot.server.app import create_app
+    from phantom_phone.server.app import create_app
 
-    token = os.environ.get("PHONEPILOT_TOKEN")
+    token = os.environ.get("PHANTOM_PHONE_TOKEN")
     if not token:
-        print("FAIL: PHONEPILOT_TOKEN not set — refusing to serve unauthenticated")
+        print("FAIL: PHANTOM_PHONE_TOKEN not set — refusing to serve unauthenticated")
         return 1
     provider = build_provider(args)
     app = create_app(provider, token)
@@ -77,8 +77,8 @@ def cmd_serve(args) -> int:
 
 
 def cmd_goal(args) -> int:
-    from phonepilot.agent.grounder import OpenRouterGrounder
-    from phonepilot.agent.loop import run_goal
+    from phantom_phone.agent.grounder import OpenRouterGrounder
+    from phantom_phone.agent.loop import run_goal
 
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if not api_key:

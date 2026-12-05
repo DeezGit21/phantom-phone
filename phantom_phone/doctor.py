@@ -28,7 +28,7 @@ No paired device found. One-time setup:
   3. From this machine:  adb pair <phone-ip>:<pairing-port>   (enter the code)
   4. On the phone: back on the Wireless debugging screen (note the main port)
   5. Run:  phonepilot doctor --connect <phone-ip>:<main-port>
-     (it saves the endpoint to ~/.config/phonepilot/config.json)
+     (it saves the endpoint to ~/.config/phantom-phone/config.json)
 """
 
 

@@ -1,6 +1,6 @@
 """Tests for protocol models: Action constructors and UiTree round-trip."""
-from phonepilot.phone.base import PhoneProvider
-from phonepilot.protocol import Action, Element, PhoneEvent, UiTree
+from phantom_phone.phone.base import PhoneProvider
+from phantom_phone.protocol import Action, Element, PhoneEvent, UiTree
 
 
 def test_action_constructors():

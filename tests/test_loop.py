@@ -1,10 +1,10 @@
 """Tests for the perceive-act agent loop (FakeGrounder + MockProvider, no device/API)."""
 import pytest
 
-from phonepilot.agent.grounder import Decision, FakeGrounder, GrounderError
-from phonepilot.agent.loop import AgentLoop
-from phonepilot.phone.mock import MockProvider
-from phonepilot.protocol import Action
+from phantom_phone.agent.grounder import Decision, FakeGrounder, GrounderError
+from phantom_phone.agent.loop import AgentLoop
+from phantom_phone.phone.mock import MockProvider
+from phantom_phone.protocol import Action
 
 SCRIPT = {
     "home": {

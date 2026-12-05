@@ -2,9 +2,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from phonepilot.phone.mock import MockProvider
-from phonepilot.protocol import PhoneEvent
-from phonepilot.server.app import create_app
+from phantom_phone.phone.mock import MockProvider
+from phantom_phone.protocol import PhoneEvent
+from phantom_phone.server.app import create_app
 
 TOKEN = "test-token-123"
 SCRIPT = {
