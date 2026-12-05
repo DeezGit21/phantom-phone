@@ -1,10 +1,10 @@
-# PhonePilot
+# Phantom Phone
 
 **Your AI agent, driving a real Android phone — observe, decide, act, verify.**
 
 ![demo](media/demo.mp4)
 
-An agent sets a goal; PhonePilot captures the screen (UI tree first, vision
+An agent sets a goal; Phantom Phone captures the screen (UI tree first, vision
 grounding when needed), decides the next step, taps/types/swipes, verifies the
 result, and reports back — with screenshot proof. No human touches the screen.
 
@@ -38,7 +38,7 @@ phantom-phone dump            # readable UI tree (labels + tap coordinates)
 phantom-phone goal "open YouTube and search for Hermes agent"   # autonomous loop (needs OPENROUTER_API_KEY)
 ```
 
-Set `PHONEPILOT_VISION_MODEL` to swap the grounding VLM (default
+Set `PHANTOM_PHONE_VISION_MODEL` to swap the grounding VLM (default
 `google/gemini-3.5-flash` via OpenRouter).
 
 ## Pairing your phone (one-time)

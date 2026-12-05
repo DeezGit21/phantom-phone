@@ -22,7 +22,7 @@ PROTOCOL_VERSION = "0.1"
 
 
 def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
-    app = FastAPI(title="PhonePilot Gateway Server", version=PROTOCOL_VERSION)
+    app = FastAPI(title="Phantom Phone Gateway Server", version=PROTOCOL_VERSION)
     # browser clients (e.g. desktop-app panes) fetch cross-origin; bearer auth still gates every authed route
     from fastapi.middleware.cors import CORSMiddleware
     app.add_middleware(
@@ -111,7 +111,7 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
                 from phantom_phone.agent.grounder import OpenRouterGrounder
                 from phantom_phone.agent.loop import AgentLoop
 
-                model = os.environ.get("PHONEPILOT_VISION_MODEL", "google/gemini-3.5-flash")
+                model = os.environ.get("PHANTOM_PHONE_VISION_MODEL", "google/gemini-3.5-flash")
                 grounder = OpenRouterGrounder(model=model, api_key=os.environ["OPENROUTER_API_KEY"])
 
                 def record(step_log) -> None:
