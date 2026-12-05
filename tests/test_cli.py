@@ -53,9 +53,16 @@ class _FakeProc:
         self.returncode = 0
 
 
-def test_cli_tap_dispatches(capsys):
+def test_cli_tap_dispatches(monkeypatch, capsys):
+    # hermetic: no saved endpoint, provider construction fails like a missing adb
+    monkeypatch.setattr(cli, "load_config", lambda: {})
+
+    class _Broken:
+        def __init__(self, *a, **k):
+            raise ConnectionError("adb not found")
+
+    monkeypatch.setattr(cli, "AdbProvider", _Broken)
     rc = cli.main(["tap", "10", "20"])
-    # no adb on PATH in test env -> AdbProvider executes with adb missing -> FAIL rc 1
     assert rc == 1
     assert "FAIL" in capsys.readouterr().out
 

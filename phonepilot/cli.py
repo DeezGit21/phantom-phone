@@ -6,7 +6,7 @@ import os
 import sys
 import time
 
-from phonepilot.doctor import doctor as run_doctor
+from phonepilot.doctor import doctor as run_doctor, load_config
 from phonepilot.phone.adb import AdbProvider
 from phonepilot.phone.base import PhoneProvider
 
@@ -14,6 +14,9 @@ from phonepilot.phone.base import PhoneProvider
 def build_provider(args: argparse.Namespace) -> PhoneProvider:
     connect = getattr(args, "connect", None)
     serial = getattr(args, "serial", None) or ""
+    if not connect and not serial:
+        # fall back to the endpoint saved by `doctor --connect`
+        connect = load_config().get("connect")
     return AdbProvider(serial=serial, adb_path=args.adb, connect=connect)
 
 
