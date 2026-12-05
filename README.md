@@ -1,30 +1,54 @@
 # PhonePilot
 
-**Protocol-first framework that lets any AI agent see and drive an Android phone.**
+**Your AI agent, driving a real Android phone — observe, decide, act, verify.**
+
+![demo](media/demo.mp4)
 
 An agent sets a goal; PhonePilot captures the screen (UI tree first, vision
-grounding when needed), decides the next step, taps/types/swipes via the phone
-gateway, verifies the result, and reports back — with screenshot proof.
+grounding when needed), decides the next step, taps/types/swipes, verifies the
+result, and reports back — with screenshot proof. No human touches the screen.
+
+```text
+$ phonepilot goal --autonomy autonomous "open YouTube and search for Hermes agent"
+step 1 [ok] {'type': 'launch', 'params': {'package': 'com.google.android.youtube'}} — Launching YouTube.
+step 2 [ok] {'type': 'tap', 'params': {'x': 2188, 'y': 163}} — Tapping the Search button.
+step 3 [ok] {'type': 'text', 'params': {'text': 'Hermes agent'}} — Typing 'Hermes agent'.
+step 4 [ok] {'type': 'tap', 'params': {'x': 1128, 'y': 264}} — Tapping the 'hermes agent' suggestion.
+OK: YouTube has been opened and 'Hermes agent' has been searched successfully.
+```
+
+## Design principles
 
 - **Protocol-first:** the phone↔backend protocol (`docs/PROTOCOL.md`) is the
-  core artifact. Any agent backend can implement it. Hermes is just the first.
+  core artifact. Any agent backend can implement it. Hermes is just the first
+  reference implementation — bring your own LLM/agent.
 - **Phone side is swappable:** v1 talks ADB (dev/enthusiast setup); the v2
   product client is a KMP app. The brain never changes.
 - **Per-flow autonomy:** safe flows run autonomous, risky flows supervised.
-
-## Status
-
-v1 in progress — core loop, gateway server, ADB provider, Hermes skill.
-See `docs/specs/` and `docs/plans/` for design and task breakdown.
+- **Fail-closed gateway:** every server route requires a bearer token
+  (`PHONEPILOT_TOKEN`); unset token → all authed routes refuse (403).
 
 ## Quickstart (once a device is paired)
 
 ```bash
 pip install -e ".[server]"
 phonepilot doctor          # checks adb, pairing, connectivity
-phonepilot snap            # screenshot -> stdout file
-phonepilot goal "open YouTube and search for lo-fi beats"
+phonepilot snap            # screenshot of the connected phone
+phonepilot dump            # readable UI tree (labels + tap coordinates)
+phonepilot goal "open YouTube and search for Hermes agent"   # autonomous loop (needs OPENROUTER_API_KEY)
 ```
+
+Set `PHONEPILOT_VISION_MODEL` to swap the grounding VLM (default
+`google/gemini-3.5-flash` via OpenRouter).
+
+## Pairing your phone (one-time)
+
+1. Enable Developer Options → Wireless debugging.
+2. Tap **Pair device with pairing code**, then run
+   `adb pair <phone-ip>:<pairing-port> <code>` from this machine
+   (full walkthrough: `docs/PAIRING.md`).
+3. `phonepilot doctor --connect <phone-ip>:<main-port>` connects and saves the
+   endpoint to `~/.config/phonepilot/config.json`.
 
 ## Components
 
@@ -36,10 +60,13 @@ phonepilot goal "open YouTube and search for lo-fi beats"
 | Agent runtime | `phonepilot/agent/` | perceive-act loop + VLM grounder |
 | Hermes skill | `hermes_skill/` | reference backend integration |
 
-## Setup guide (your phone, once)
+## Status
 
-1. Enable Developer Options → Wireless debugging.
-2. Pair from the machine running PhonePilot: `phonepilot doctor` walks you
-   through `adb pair` (code shown on the phone).
-3. Keep wireless debugging on; MacroDroid (optional) restores the port after
-   reboots and POSTs events to the gateway server.
+v1 is live-tested end-to-end on a physical device (screenshot capture, UI-tree
+grounding, taps/typing/keys, autonomous goals with verification). See
+`docs/specs/` and `docs/plans/` for design and the task breakdown. Roadmap:
+event-driven triggers via MacroDroid, KMP phone client, multi-app sessions.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
