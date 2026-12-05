@@ -1,4 +1,4 @@
-"""PhonePilot CLI: doctor, snap, dump, tap, text, key, app, goal."""
+"""Phantom Phone CLI: doctor, snap, dump, tap, text, key, app, goal."""
 from __future__ import annotations
 
 import argparse
@@ -102,7 +102,7 @@ def cmd_goal(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="phonepilot", description="Drive an Android phone for AI agents")
+    parser = argparse.ArgumentParser(prog="phantom-phone", description="Drive an Android phone for AI agents")
     parser.add_argument("--adb", default=os.environ.get("PHONEPILOT_ADB", "adb"))
     parser.add_argument("--connect", default=os.environ.get("PHONEPILOT_CONNECT"))
     parser.add_argument("--serial", default=os.environ.get("PHONEPILOT_SERIAL"))

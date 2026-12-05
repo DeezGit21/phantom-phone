@@ -1,4 +1,4 @@
-# PhonePilot Gateway Protocol (v0)
+# Phantom Phone Gateway Protocol (v0)
 
 The contract between a **backend** (agent runtime) and a **phone gateway**
 (device-side implementation). Any backend that speaks HTTP+JSON per this

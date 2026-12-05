@@ -1,4 +1,4 @@
-"""Shared protocol models for PhonePilot.
+"""Shared protocol models for Phantom Phone.
 
 These dataclasses are the core vocabulary exchanged between phone gateways,
 gateway servers, and agent runtimes. They mirror docs/PROTOCOL.md.
