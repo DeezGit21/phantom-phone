@@ -62,6 +62,20 @@ def cmd_action(args) -> int:
     return 0 if result.ok else 1
 
 
+def cmd_serve(args) -> int:
+    import uvicorn
+    from phonepilot.server.app import create_app
+
+    token = os.environ.get("PHONEPILOT_TOKEN")
+    if not token:
+        print("FAIL: PHONEPILOT_TOKEN not set — refusing to serve unauthenticated")
+        return 1
+    provider = build_provider(args)
+    app = create_app(provider, token)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
 def cmd_goal(args) -> int:
     from phonepilot.agent.grounder import OpenRouterGrounder
     from phonepilot.agent.loop import run_goal
@@ -113,6 +127,11 @@ def main(argv: list[str] | None = None) -> int:
     p_goal.add_argument("--max-steps", type=int, default=15)
     p_goal.add_argument("--autonomy", choices=["autonomous", "supervised"], default="autonomous")
     p_goal.set_defaults(func=cmd_goal)
+
+    p_serve = sub.add_parser("serve")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8765)
+    p_serve.set_defaults(func=cmd_serve)
 
     args = parser.parse_args(argv)
     try:
