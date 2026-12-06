@@ -31,11 +31,22 @@ types the draft autonomously while the desktop pane mirrors every step live:
   <img src="media/still-done.png" width="30%" alt="Goal finished: draft typed, not sent">
 </p>
 
-## Works with any agent — no framework required
+## Built for [Hermes](https://github.com/NousResearch/hermes-agent), works with any agent
 
-The gateway is a plain REST server with bearer auth. Any LLM agent that can
-make HTTP calls can drive your phone — Claude, GPT, n8n, LangGraph, a shell
-script. The bundled perceive-act loop (Mode 1 below) is just the reference
+Phantom Phone was built for the Hermes desktop agent as its first home: it
+ships a **Hermes plugin** — a live phone-mirror pane with a goal console and a
+per-goal vision-model picker — that docks into Hermes's right sidebar, so you
+watch your agent tap through a real phone without leaving the chat.
+
+<p align="center">
+  <img src="media/hermes-pane.png" alt="The Phantom Phone pane inside Hermes Desktop: live phone mirror, goal console, model picker" width="320">
+</p>
+
+Install it from [`hermes-plugin/`](hermes-plugin/) — or run the same phone as
+an MCP server with `phantom-phone mcp` for Claude Desktop, Cursor, or any other
+MCP client. And because the gateway is plain REST, anything that can make an
+HTTP call can drive your phone: Claude, GPT, n8n, LangGraph, a shell script.
+The bundled perceive-act loop (Mode 1 below) is just the reference
 implementation:
 
 1. **Zero code** — `phantom-phone goal "..."` runs the full autonomous loop
@@ -66,6 +77,9 @@ implementation:
 
 ## Quickstart
 
+All commands below run in a terminal (bash/zsh/PowerShell) on the machine
+with `adb` — after `pip install`, start with `phantom-phone setup`:
+
 ```bash
 pip install "phantom-phone[server]"
 phantom-phone setup           # ONE command: finds your phone, connects, saves, self-tests
@@ -86,7 +100,8 @@ pick, what a step costs in time and money, and measured latencies:
 
 ## Setup & pairing
 
-**Easiest path** — with Wireless debugging enabled on the phone:
+**Easiest path** — with Wireless debugging enabled on the phone, run this in
+a terminal:
 
 ```bash
 phantom-phone setup
@@ -101,7 +116,7 @@ Pass `--connect <ip>:<port>` if discovery can't see the phone.
 
 1. Enable Developer Options → Wireless debugging.
 2. Tap **Pair device with pairing code**, then run
-   `adb pair <phone-ip>:<pairing-port> <code>` from this machine
+   `adb pair <phone-ip>:<pairing-port> <code>` in a terminal on this machine
    (full walkthrough: `docs/PAIRING.md`).
 3. `phantom-phone setup` (or `doctor --connect <phone-ip>:<main-port>`) connects
    and saves the endpoint to `~/.config/phantom-phone/config.json`.
@@ -114,6 +129,7 @@ Pass `--connect <ip>:<port>` if discovery can't see the phone.
 | Phone providers | `phantom_phone/phone/` | ADB + mock implementations |
 | Gateway server | `phantom_phone/server/` | HTTP surface for any backend |
 | MCP server | `phantom_phone/mcp.py` | stdio tools for MCP clients |
+| Hermes plugin | `hermes-plugin/` | desktop pane + backend proxy |
 | Agent runtime | `phantom_phone/agent/` | perceive-act loop + VLM grounder |
 | Wire format | `docs/PROTOCOL.md` | the core artifact (v2-compatible) |
 
