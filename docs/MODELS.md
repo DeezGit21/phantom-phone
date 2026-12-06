@@ -13,7 +13,8 @@ Each step of a `goal` run makes exactly **one vision-model call**
 - a **system prompt** defining the five actions (`tap`, `swipe`, `text`,
   `key`, `launch`) and the strict minified-JSON response shape,
 - the **UI element dump** (labels + tap coordinates, a few KB),
-- a **screenshot** of the current screen,
+- a **screenshot**, re-encoded to a ~44 KB 480px JPEG before sending
+  (see [Image payload](#image-payload)),
 - the goal text and the condensed step history.
 
 The model must answer with one action (or `done`). There is no chain-of-
@@ -25,12 +26,13 @@ choice is mostly about vision quality and response latency.
 | Setting | Default | Notes |
 |---|---|---|
 | `OPENROUTER_API_KEY` | — | required for `goal` (CLI) and `POST /goal` (gateway). Missing key → clean `503`/`FAIL`, never a hang. |
-| `PHANTOM_PHONE_VISION_MODEL` | `google/gemini-3.5-flash` | any OpenRouter slug with image input. |
+| `PHANTOM_PHONE_VISION_MODEL` | `google/gemini-3.5-flash-lite` | any OpenRouter slug with image input. |
+| `PHANTOM_PHONE_IMAGE_MAX_W` | `480` | screenshot re-encode width before the VLM call; `0` sends full-res PNG. |
 
 Override per run:
 
 ```bash
-PHANTOM_PHONE_VISION_MODEL=google/gemini-3.5-flash-lite phantom-phone goal "..."
+PHANTOM_PHONE_VISION_MODEL=qwen/qwen4-35b-a3b phantom-phone goal "..."
 ```
 
 For the always-on gateway, set it in the unit's `EnvironmentFile` and
@@ -42,16 +44,24 @@ weakly-grounded models will tap wrong coordinates — the UI dump mitigates
 this (labels + bounds are in the prompt), but vision is what disambiguates
 overlapping/dynamic UI.
 
-## Measured latencies
+## Measured latencies (vision call, real screen, shrunk JPEG payload)
 
-Vision call, real screenshot + real UI dump, 2 runs each, trivial
-grounding task (identify current app):
+2 runs each, trivial grounding task (identify current app):
 
 | Model | Latency | Notes |
 |---|---|---|
-| `google/gemini-3.5-flash` (default) | **~2.4 s** | best quality/latency balance; the default for a reason |
-| `google/gemini-3.5-flash-lite` | **~1.3–1.8 s** | clearly faster, still grounded correctly here; try it if steps feel slow |
-| `google/gemini-3.8-flash` | **~4.6–6 s** | heavier; no grounding win on phone-sized UI |
+| `google/gemini-3.5-flash-lite` **(default)** | **~1.1–1.5 s** | fastest *reliably* grounded option measured; default for that reason |
+| `qwen/qwen4-35b-a3b` | **~0.9–1.0 s** | fastest grounded run in the benchmark; worth trying via `PHANTOM_PHONE_VISION_MODEL` |
+| `xiaomi/mimo-v2.6-flash-mopd` | **~0.9 s** | tied fastest; single-task evidence only |
+| `google/gemini-3.5-flash` | ~2.0–2.4 s | previous default; better prose, no grounding win |
+| `inclusionai/lingsante-3.1-air-vl` | ~1.4–2.9 s | high variance between runs |
+| `thinkingmachines/inkling-2-mini` | 1.5 s + a 24 s outlier | tail latency makes it unusable for a step loop |
+| `tencent/hy4-flash` | n/a | returned unusable output in testing — avoid |
+| `google/gemini-3.8-flash` | ~4.6–6 s | no grounding win on phone-sized UI |
+
+The non-Google entries were benchmarked on one trivial task; they're promising
+but **not** battle-tested across screens. If you switch to one, watch the first
+few goals for mis-grounded taps before trusting it.
 
 Fixed per-step overhead (adb, same setup, 3 runs each):
 
@@ -61,25 +71,22 @@ Fixed per-step overhead (adb, same setup, 3 runs each):
 | `uiautomator dump` (UI tree) | ~2.2 s |
 | tap/act + next observation | ~0.3 s |
 
-**Per-step wall clock with the default model: ~6–7 s** (screenshot + tree +
-model + act). A 10-step goal completes in about a minute. The UI-tree dump —
-not the model — is the second-biggest fixed cost; skip-goal tasks that don't
-need grounding (fixed scripts, `snap`/`dump`/`tap` directly) don't pay it.
+**Per-step wall clock with the default model: ~5 s** (screenshot + tree +
+model + act). A 10-step goal completes in under a minute. The UI-tree dump —
+not the model — is the biggest fixed cost; skip-goal tasks that don't need
+grounding (fixed scripts, `snap`/`dump`/`tap` directly) don't pay it.
 
-## Image payload (and a tuning note)
+## Image payload
 
-The loop currently sends the **full-resolution PNG** (~1.8 MB, ~2.4 MB as
-base64) per step. A 480-px JPEG re-encode of the same frame is ~44 KB (40×
-smaller) and measured ~0.6 s faster per call on `gemini-3.5-flash`, with no
-loss in grounding accuracy at phone UI sizes — tap coordinates come from the
-UI dump, not the image. Downscaling before send is on the roadmap as a
-transparent win; until then, nothing for you to do — the numbers above
-already include the full-size payload.
+The loop re-encodes each screenshot from the raw ~1.8 MB PNG to a **~44 KB
+480px JPEG** before the VLM call (measured ~0.6 s faster per call on
+flash-tier models, zero grounding loss — tap coordinates come from the UI
+dump, not the image). Controlled by `PHANTOM_PHONE_IMAGE_MAX_W` (default
+`480`; set `0` to send full-resolution PNG). On any re-encode failure the
+original PNG passes through unchanged — a step never breaks because of it.
 
 ## Cost
 
-One model call per step. Each call is one image (~1.8 MB PNG today) + ~2–4 K
-text tokens of prompt/history. On flash-tier Gemini pricing that is fractions
-of a cent per step; a 15-step goal (the default cap) rounds to about a cent.
-Flash-tier models keep goals effectively free; the heavier 3.8-tier above is
-~3–4× per call with no grounding benefit on this task.
+One model call per step. Each call is one ~44 KB image + ~2–4 K text tokens of
+prompt/history. On flash-tier pricing that is fractions of a cent per step; a
+15-step goal (the default cap) rounds to about a cent.

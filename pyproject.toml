@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "phantom-phone"
-version = "0.1.0"
+version = "0.1.1"
 description = "Protocol-first framework that lets any AI agent see and drive an Android phone"
 requires-python = ">=3.10"
-dependencies = ["httpx>=0.27"]
+dependencies = ["httpx>=0.27", "pillow>=10.0"]
 
 [project.optional-dependencies]
-server = ["fastapi>=0.110", "uvicorn>=0.29", "pillow>=10.0"]
+server = ["fastapi>=0.110", "uvicorn>=0.29"]
 dev = ["pytest>=8", "fastapi>=0.110", "uvicorn>=0.29"]
 
 [project.scripts]

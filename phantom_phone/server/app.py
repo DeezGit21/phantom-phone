@@ -96,7 +96,7 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
                 from phantom_phone.agent.grounder import OpenRouterGrounder
                 from phantom_phone.agent.loop import AgentLoop
 
-                model = os.environ.get("PHANTOM_PHONE_VISION_MODEL", "google/gemini-3.5-flash")
+                model = os.environ.get("PHANTOM_PHONE_VISION_MODEL", "google/gemini-3.5-flash-lite")
                 grounder = OpenRouterGrounder(model=model, api_key=os.environ["OPENROUTER_API_KEY"])
 
                 def record(step_log) -> None:
