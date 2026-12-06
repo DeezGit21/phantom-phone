@@ -72,7 +72,8 @@ phantom-phone serve --host 127.0.0.1 --port 8765                # REST gateway f
 ```
 
 Set `PHANTOM_PHONE_VISION_MODEL` to swap the grounding VLM (default
-`google/gemini-3.5-flash` via OpenRouter).
+`google/gemini-3.5-flash` via OpenRouter). Which model to pick, what a step
+costs in time and money, and measured latencies: [docs/MODELS.md](docs/MODELS.md).
 
 ## Setup & pairing
 
@@ -120,8 +121,8 @@ Pass `--connect <ip>:<port>` if discovery can't see the phone.
 v1 is live-tested end-to-end on a physical device (screenshot capture, UI-tree
 grounding, taps/typing/keys, autonomous goals with verification, pause/resume/
 cancel). See `docs/specs/` for the design. Roadmap: MCP server wrapper, Docker
-packaging, PyPI release, event-driven triggers via MacroDroid, KMP phone
-client, multi-app sessions.
+packaging, downscaling screenshots before the VLM call, event-driven triggers
+via MacroDroid, KMP phone client, multi-app sessions.
 
 ## License
 
