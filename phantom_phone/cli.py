@@ -24,6 +24,11 @@ def cmd_doctor(args) -> int:
     return run_doctor(connect=args.connect, adb_path=args.adb)
 
 
+def cmd_setup(args) -> int:
+    from phantom_phone.doctor import setup as run_setup
+    return run_setup(connect=args.connect, adb_path=args.adb)
+
+
 def cmd_snap(args) -> int:
     png = build_provider(args).screenshot()
     path = f"screenshot-{int(time.time())}.png"
@@ -107,6 +112,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--connect", default=os.environ.get("PHONEPILOT_CONNECT"))
     parser.add_argument("--serial", default=os.environ.get("PHONEPILOT_SERIAL"))
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_setup = sub.add_parser("setup", help="one-command onboarding: discover, connect, save, self-test")
+    p_setup.add_argument("--connect", default=None, help="phone ip:port (otherwise discovered via mDNS)")
+    p_setup.set_defaults(func=cmd_setup)
 
     sub.add_parser("doctor").set_defaults(func=cmd_doctor)
     sub.add_parser("snap").set_defaults(func=cmd_snap)

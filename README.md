@@ -59,10 +59,11 @@ implementation:
 - **Control mid-run:** pause, resume, or cancel a running goal at any step
   boundary; the phone screen auto-wakes if it was asleep.
 
-## Quickstart (once a device is paired)
+## Quickstart
 
 ```bash
 pip install "phantom-phone[server]"
+phantom-phone setup           # ONE command: finds your phone, connects, saves, self-tests
 phantom-phone doctor          # checks adb, pairing, connectivity
 phantom-phone snap            # screenshot of the connected phone
 phantom-phone dump            # readable UI tree (labels + tap coordinates)
@@ -73,14 +74,27 @@ phantom-phone serve --host 127.0.0.1 --port 8765                # REST gateway f
 Set `PHANTOM_PHONE_VISION_MODEL` to swap the grounding VLM (default
 `google/gemini-3.5-flash` via OpenRouter).
 
-## Pairing your phone (one-time)
+## Setup & pairing
+
+**Easiest path** — with Wireless debugging enabled on the phone:
+
+```bash
+phantom-phone setup
+```
+
+`setup` discovers the phone over mDNS, connects, **saves the port-independent
+mDNS endpoint** (so it keeps working across phone reboots, which rotate the
+wireless-debugging port), and self-tests with a status + screenshot round-trip.
+Pass `--connect <ip>:<port>` if discovery can't see the phone.
+
+**First-time pairing** (only needed once):
 
 1. Enable Developer Options → Wireless debugging.
 2. Tap **Pair device with pairing code**, then run
    `adb pair <phone-ip>:<pairing-port> <code>` from this machine
    (full walkthrough: `docs/PAIRING.md`).
-3. `phantom-phone doctor --connect <phone-ip>:<main-port>` connects and saves the
-   endpoint to `~/.config/phantom-phone/config.json`.
+3. `phantom-phone setup` (or `doctor --connect <phone-ip>:<main-port>`) connects
+   and saves the endpoint to `~/.config/phantom-phone/config.json`.
 
 ## Components
 
