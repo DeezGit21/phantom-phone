@@ -22,6 +22,15 @@ from phantom_phone.protocol import Action, ActionResult, PhoneEvent, UiTree
 PROTOCOL_VERSION = "0.1"
 
 
+def default_max_steps() -> int:
+    """Server-wide step budget: 40 by default (multi-step phone goals burn
+    10-15 steps easily), tunable via PHANTOM_PHONE_MAX_STEPS."""
+    try:
+        return max(1, int(os.environ.get("PHANTOM_PHONE_MAX_STEPS", "40")))
+    except ValueError:
+        return 40
+
+
 def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
     app = FastAPI(title="Phantom Phone Gateway Server", version=PROTOCOL_VERSION)
     # browser clients (e.g. desktop-app panes) fetch cross-origin; bearer auth still gates every authed route
@@ -92,7 +101,8 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
         "running": False, "paused": False, "goal": None, "steps": [], "ok": None,
         "answer": None, "started": None, "finished": None,
         "cancel_requested": False, "pause_requested": False,
-        "history": [], "steps_done": 0, "autonomy": "autonomous", "max_steps": 15,
+        "history": [], "steps_done": 0, "autonomy": "autonomous",
+        "max_steps": default_max_steps(),
         "model": None,
     }
 
@@ -169,7 +179,7 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
         if autonomy not in ("autonomous", "supervised"):
             raise HTTPException(status_code=422, detail="autonomy must be autonomous|supervised")
         try:
-            max_steps = int((body or {}).get("max_steps", 15))
+            max_steps = int((body or {}).get("max_steps", default_max_steps()))
         except (TypeError, ValueError):
             raise HTTPException(status_code=422, detail="max_steps must be an int")
         model = (body or {}).get("model") or default_model()

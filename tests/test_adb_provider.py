@@ -105,3 +105,51 @@ def test_bad_params_fail_cleanly():
 def test_parse_helper_rejects_zero_size_nodes():
     xml = '<hierarchy><node text="x" clickable="true" bounds="[5,5][5,5]"/></hierarchy>'
     assert _parse_uiautomator_xml(xml).elements == []
+
+
+PM_LIST = (
+    "package:com.android.contacts\n"
+    "package:com.samsung.android.app.contacts\n"
+    "package:com.android.contactspicker\n"
+    "package:com.android.settings\n"
+)
+
+
+def test_resolve_launch_package_ranks_oem_skin_first():
+    p = make({"shell pm list packages": (0, PM_LIST, "")})
+    # com.android.contacts is not installed; the Samsung app package wins
+    assert p._resolve_launch_package("com.android.contacts") == "com.samsung.android.app.contacts"
+    # nothing shares a distinctive segment -> no guess
+    assert p._resolve_launch_package("com.bogus.nothing") is None
+
+
+def test_launch_failure_auto_resolves_and_retries():
+    p = make({
+        "shell monkey -p com.android.contacts ": (1, "** Error: unknown package; monkey aborted", ""),
+        "shell pm list packages": (0, PM_LIST, ""),
+        "shell monkey -p com.samsung.android.app.contacts ": (0, "Events injected: 1", ""),
+    })
+    result = p.execute(Action.launch("com.android.contacts"))
+    assert result.ok
+    assert "resolved com.android.contacts -> com.samsung.android.app.contacts" in result.detail
+
+
+def test_launch_failure_without_candidate_fails_cleanly():
+    p = make({
+        "shell monkey -p com.android.contacts ": (1, "monkey aborted", ""),
+        "shell pm list packages": (0, "package:com.android.settings\n", ""),
+    })
+    result = p.execute(Action.launch("com.android.contacts"))
+    assert not result.ok
+    assert "cannot launch com.android.contacts" in result.detail
+
+
+def test_launch_failure_when_best_guess_also_fails():
+    p = make({
+        "shell monkey -p com.android.contacts ": (1, "monkey aborted", ""),
+        "shell pm list packages": (0, PM_LIST, ""),
+        "shell monkey -p com.samsung.android.app.contacts ": (1, "monkey aborted", ""),
+    })
+    result = p.execute(Action.launch("com.android.contacts"))
+    assert not result.ok
+    assert "best guess com.samsung.android.app.contacts also failed" in result.detail

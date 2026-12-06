@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_goal = sub.add_parser("goal")
     p_goal.add_argument("goal")
-    p_goal.add_argument("--max-steps", type=int, default=15)
+    p_goal.add_argument("--max-steps", type=int, default=40)
     p_goal.add_argument("--autonomy", choices=["autonomous", "supervised"], default="autonomous")
     p_goal.add_argument("--model", default=None,
                         help="OpenRouter vision model slug (default: PHANTOM_PHONE_VISION_MODEL or catalog default)")

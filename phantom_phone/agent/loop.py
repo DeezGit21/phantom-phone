@@ -16,6 +16,17 @@ from phantom_phone.protocol import Action, ActionResult
 
 MAX_CONSECUTIVE_FAILURES = 3
 
+# Forced final prompt when the step budget runs out: the goal must end with
+# the model's own account of what happened — including what turned out to be
+# absent on the phone — instead of a bare "budget exhausted" line.
+WRAPUP_PROMPT = (
+    "The step budget is now exhausted. Do NOT propose another action. "
+    "Return done=true and put an honest summary in 'answer': what you "
+    "accomplished, what state the phone is in, and — stated explicitly — "
+    "what the requested information turned out to be if it does not exist "
+    "on this phone (e.g. 'no email field is present on this contact card')."
+)
+
 def _shrink_for_vlm(png: bytes) -> bytes:
     """Re-encode the screenshot as a compact JPEG before the VLM call.
 
@@ -72,7 +83,7 @@ class AgentLoop:
         self.provider = provider
         self.grounder = grounder
 
-    def run(self, goal: str, max_steps: int = 15, autonomy: str = "autonomous",
+    def run(self, goal: str, max_steps: int = 40, autonomy: str = "autonomous",
             on_step=None, history: list[str] | None = None, steps_done: int = 0,
             control=None) -> GoalResult:
         """Run the perceive-act loop.
@@ -150,13 +161,32 @@ class AgentLoop:
             else:
                 consecutive_failures = 0
 
+        # Budget exhausted: one forced wrap-up decision so the goal ends with
+        # the model's own summary (including explicit absence findings) rather
+        # than a bare "budget exhausted" line. Best-effort — a grounder failure
+        # here falls back to the generic answer.
+        wrap_history = history + [f"system: {WRAPUP_PROMPT}"]
+        try:
+            wrap_tree = self.provider.ui_tree()
+            wrap_decision = self.grounder.decide(
+                goal, wrap_history, wrap_tree, _shrink_for_vlm(self.provider.screenshot()))
+            if wrap_decision.answer:
+                return GoalResult(
+                    ok=False,
+                    answer=(f"step budget exhausted after {max_steps} steps — "
+                            f"model summary: {wrap_decision.answer}"),
+                    steps=steps, history=wrap_history,
+                    final_screenshot=self.provider.screenshot(),
+                )
+        except GrounderError:
+            pass
         return GoalResult(ok=False, answer=f"step budget exhausted after {max_steps} steps",
                           steps=steps, history=history,
                           final_screenshot=self.provider.screenshot())
 
 
 def run_goal(provider: PhoneProvider, grounder: Grounder, goal: str,
-             max_steps: int = 15, autonomy: str = "autonomous", on_step=None) -> GoalResult:
+             max_steps: int = 40, autonomy: str = "autonomous", on_step=None) -> GoalResult:
     """Convenience one-shot entry point."""
     loop = AgentLoop(provider, grounder)
     try:

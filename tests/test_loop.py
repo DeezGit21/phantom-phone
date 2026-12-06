@@ -88,3 +88,36 @@ def test_step_budget_exhaustion():
     assert not result.ok
     assert "step budget exhausted" in result.answer
     assert len(result.steps) == 5
+
+
+def test_budget_exhaustion_forces_wrapup_summary():
+    """Exhausted budget ends with the model's own account, not a bare line."""
+    provider, grounder = make([
+        Decision(action=Action.launch("com.android.settings"), done=False),
+        Decision(action=Action.launch("com.android.settings"), done=False),
+        Decision(action=None, done=True, thought="wrapup",
+                 answer="contact card opened; no email field is stored on it"),
+    ])
+    result = AgentLoop(provider, grounder).run("find his email", max_steps=2)
+    assert not result.ok
+    assert "step budget exhausted after 2 steps" in result.answer
+    assert "no email field is stored" in result.answer
+    # the wrap-up call was explicitly told the budget ran out
+    assert any("step budget is now exhausted" in h for h in grounder.calls[-1]["history"])
+
+
+def test_wrapup_grounder_failure_falls_back_to_generic():
+    provider, grounder = make([])
+    calls = {"n": 0}
+
+    def decide(goal, history, tree, png):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            return Decision(action=Action.launch("com.android.settings"), done=False)
+        raise GrounderError("wrap-up call failed")
+
+    grounder.decide = decide
+    result = AgentLoop(provider, grounder).run("g", max_steps=2)
+    assert not result.ok
+    assert result.answer == "step budget exhausted after 2 steps"
+    assert calls["n"] == 3  # 2 loop steps + 1 failed wrap-up

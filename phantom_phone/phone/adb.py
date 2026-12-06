@@ -18,6 +18,8 @@ from phantom_phone.protocol import Action, ActionResult, Element, PhoneEvent, Ui
 _KEYCODES = {"BACK": 4, "HOME": 3, "ENTER": 66}
 _BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 _FOCUS_RE = re.compile(r"mCurrentFocus=Window\{[^ ]* u0 ([^\s/]+)/([^\s}]+)")
+# Segments too generic to disambiguate a package (vendor/namespace noise).
+_GENERIC_SEGMENTS = {"com", "android", "google", "samsung", "sec", "org", "app", "inc", "androidx"}
 
 
 class AdbProvider(PhoneProvider):
@@ -132,6 +134,38 @@ class AdbProvider(PhoneProvider):
             return UiTree(elements=[], activity="")
         return _parse_uiautomator_xml(xml)
 
+    def _resolve_launch_package(self, failed_pkg: str) -> str | None:
+        """Best installed-package guess for a launch that failed.
+
+        Vision models routinely guess AOSP/legacy package names that do not
+        exist on OEM skins (com.android.contacts on a Samsung phone). Score
+        every installed package by name similarity to the failed one — exact
+        shared distinctive segments first, substring overlaps second, shorter
+        names tiebreak — and return the best candidate (None if nothing
+        plausible is installed).
+        """
+        rc, out, _ = self._shell("pm list packages", timeout=20)
+        if rc != 0:
+            return None
+        installed = [ln.removeprefix("package:").strip() for ln in out.splitlines()
+                     if ln.startswith("package:")]
+        want = {s for s in failed_pkg.split(".") if s not in _GENERIC_SEGMENTS}
+        if not want:
+            return None
+
+        def score(pkg: str) -> tuple[int, int]:
+            segs = {s for s in pkg.split(".") if s not in _GENERIC_SEGMENTS}
+            exact = len(want & segs)
+            partial = sum(1 for w in want for s in segs
+                          if w != s and (w in s or s in w))
+            return exact, partial
+
+        ranked = sorted(
+            (pkg for pkg in installed if pkg != failed_pkg and score(pkg) > (0, 0)),
+            key=lambda pkg: (-score(pkg)[0], -score(pkg)[1], len(pkg)),
+        )
+        return ranked[0] if ranked else None
+
     def execute(self, action: Action) -> ActionResult:
         p = action.params
         self._ensure_connected()
@@ -156,7 +190,20 @@ class AdbProvider(PhoneProvider):
                     f"monkey -p {shlex.quote(pkg)} -c android.intent.category.LAUNCHER 1"
                 )
                 if rc != 0 and "monkey aborted" in (out + err).lower():
-                    return ActionResult(ok=False, detail=f"cannot launch {pkg}")
+                    # Mis-guessed package (AOSP names fail on OEM skins):
+                    # resolve the closest installed package and retry once.
+                    alt = self._resolve_launch_package(pkg)
+                    if alt:
+                        rc, out2, err2 = self._shell(
+                            f"monkey -p {shlex.quote(alt)} -c android.intent.category.LAUNCHER 1"
+                        )
+                        if rc == 0 and "monkey aborted" not in (out2 + err2).lower():
+                            return ActionResult(ok=True,
+                                                 detail=f"launch ok (resolved {pkg} -> {alt})")
+                    return ActionResult(
+                        ok=False,
+                        detail=(f"cannot launch {pkg}"
+                                + (f" (best guess {alt} also failed)" if alt else "")))
             else:
                 return ActionResult(ok=False, detail=f"unsupported action type: {action.type}")
         except (KeyError, ValueError) as exc:

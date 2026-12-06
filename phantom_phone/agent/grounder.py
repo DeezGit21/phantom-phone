@@ -28,6 +28,8 @@ Rules:
 - If the goal names an app, start with a launch action.
 - Prefer tapping elements you can see in the UI dump (use their bounds' center).
 - When the goal is achieved, set done=true and put a short summary in answer.
+- If after searching the current screen (and scrolling where the list or card continues) the requested information is NOT present, do not keep searching: set done=true and answer with exactly what you DID find, stating explicitly that the requested item is absent (e.g. 'no email field exists on this contact; only mobile ... and company ... are stored').
+- launch actions may fail with a wrong package name on OEM skins; if a launch fails, retry with a vendor-specific package (e.g. com.samsung.android.app.*) or fall back to HOME and the app drawer.
 - One action per response."""
 
 # Appended when the model's reply fails to parse as a decision object.
