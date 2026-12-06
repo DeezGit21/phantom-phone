@@ -39,6 +39,33 @@ def test_parse_decision_garbage_raises():
         _parse_decision("I cannot do that, sorry.")
 
 
+def test_parse_decision_duplicate_objects():
+    """Qwen sometimes emits the decision twice — take the first valid object."""
+    one = json.dumps({"action": {"type": "tap", "params": {"x": 1, "y": 2}},
+                      "done": False, "answer": "", "thought": "a"})
+    two = json.dumps({"action": {"type": "tap", "params": {"x": 3, "y": 4}},
+                      "done": True, "answer": "done", "thought": "b"})
+    d = _parse_decision(one + "\n" + two)
+    assert d.action == Action.tap(1, 2) and not d.done
+
+
+def test_parse_decision_trailing_prose():
+    raw = (json.dumps({"action": None, "done": True, "answer": "his card has no email",
+                       "thought": "checked the whole card"})
+           + "\nNote: I scrolled the contact card fully before concluding.")
+    d = _parse_decision(raw)
+    assert d.done and d.answer == "his card has no email"
+
+
+def test_parse_decision_reasoning_object_first():
+    """A leading stray JSON object must not shadow the real decision."""
+    raw = (json.dumps({"analysis": "home screen visible, contacts not yet open"})
+            + json.dumps({"action": {"type": "launch", "params": {"package": "com.yt"}},
+                          "done": False, "thought": "go"}))
+    d = _parse_decision(raw)
+    assert d.action == Action.launch("com.yt") and not d.done
+
+
 def _grounded_with(handler) -> OpenRouterGrounder:
     transport = httpx.MockTransport(handler)
     g = OpenRouterGrounder(model="test-model", api_key="k")

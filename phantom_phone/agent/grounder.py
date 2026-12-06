@@ -144,6 +144,33 @@ def _context_text(goal: str, history: list[dict], tree: UiTree) -> str:
     return "\n".join(lines)
 
 
+def _first_json_object(text: str) -> dict:
+    """Decode the first usable JSON object in the text.
+
+    Models occasionally emit the decision twice, wrap it in fences, or trail
+    prose after it — spanning from the first '{' to the last '}' only works
+    when there is exactly one object. Scan every '{' and raw-decode from there;
+    prefer the first object that looks like a decision.
+    """
+    decoder = json.JSONDecoder()
+    fallback: dict | None = None
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
+        try:
+            obj, _ = decoder.raw_decode(text, i)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        if "action" in obj or "done" in obj:
+            return obj
+        fallback = fallback or obj
+    if fallback is not None:
+        return fallback
+    raise GrounderError(f"unparseable model output: {text[:600]!r}")
+
+
 def _parse_decision(content: str) -> Decision:
     text = (content or "").strip()
     if text.startswith("```"):
@@ -152,10 +179,9 @@ def _parse_decision(content: str) -> Decision:
             text = text[4:]
         text = text.strip()
     try:
-        start, end = text.index("{"), text.rindex("}")
-        payload = json.loads(text[start : end + 1])
-    except (ValueError, json.JSONDecodeError) as exc:
-        raise GrounderError(f"unparseable model output: {content[:200]!r}") from exc
+        payload = _first_json_object(text)
+    except GrounderError:
+        raise GrounderError(f"unparseable model output: {(content or '')[:600]!r}") from None
     action = None
     if isinstance(payload.get("action"), dict) and payload["action"].get("type"):
         action = Action.from_dict(payload["action"])
