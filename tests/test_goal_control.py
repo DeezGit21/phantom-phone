@@ -94,6 +94,7 @@ def test_pause_then_resume_finishes(client, monkeypatch):
     # resume: the remaining decision finishes the goal; numbering continues
     r = c.post("/goal/resume", headers=auth())
     assert r.status_code == 200 and r.json()["steps_done"] == 3
+    queue[0][0].set()  # release decision 4 — without this the worker blocks on the gate for its full 5s timeout and races wait_for
     st = wait_for(c, lambda s: s["running"] is False and s.get("paused") is False
                   and s["ok"] is not None)
     assert st["ok"] is True and st["answer"] == "all done"

@@ -27,11 +27,26 @@ class AdbProvider(PhoneProvider):
         self.serial = serial
         self.adb_path = adb_path
         self.connect = connect
+        self.connect_error: str | None = None
         if connect:
-            rc, out, err = self._run(["connect", connect])
-            if rc != 0 or "connected" not in (out + err).lower():
-                raise ConnectionError(f"adb connect {connect} failed: {(out + err).strip()}")
-            self.serial = self.serial or connect
+            self._try_connect()
+
+    def _try_connect(self) -> bool:
+        """Attempt `adb connect`; record the failure instead of raising so the
+        gateway stays up (status surfaces offline) and a later phone reboot
+        self-heals on the next poll."""
+        rc, out, err = self._run(["connect", self.connect])
+        text = (out + err).strip()
+        if rc == 0 and "connected" in text.lower():
+            self.connect_error = None
+            self.serial = self.serial or self.connect
+            return True
+        self.connect_error = f"adb connect {self.connect} failed: {text}"
+        return False
+
+    def _ensure_connected(self) -> None:
+        if self.connect and self.connect_error:
+            self._try_connect()
 
     # -- subprocess plumbing -------------------------------------------------
     def _run(self, args: list[str], timeout: int = 20, binary: bool = False) -> tuple[int, Any, str]:
@@ -66,6 +81,7 @@ class AdbProvider(PhoneProvider):
 
     # -- PhoneProvider -------------------------------------------------------
     def status(self) -> dict:
+        self._ensure_connected()
         rc, out, _ = self._run(["shell", "dumpsys battery"])
         battery = None
         if rc == 0:
@@ -84,9 +100,12 @@ class AdbProvider(PhoneProvider):
             "current_app": package,
             "activity": activity,
             "protocol": "0.1",
+            "ok": rc == 0 or rc2 == 0,
+            "error": self.connect_error,
         }
 
     def screenshot(self) -> bytes:
+        self._ensure_connected()
         rc, out, err = self._run(["exec-out", "screencap", "-p"], timeout=30, binary=True)
         if rc != 0 or not out:
             raise RuntimeError(f"screencap failed: {err or 'empty output'}")
@@ -100,6 +119,7 @@ class AdbProvider(PhoneProvider):
         return out
 
     def ui_tree(self) -> UiTree:
+        self._ensure_connected()
         # /dev/tty dump returns only the status line on Samsung; write to a
         # temp file on-device, cat it, then clean up.
         dump_path = "/data/local/tmp/phonepilot_dump.xml"
@@ -114,6 +134,7 @@ class AdbProvider(PhoneProvider):
 
     def execute(self, action: Action) -> ActionResult:
         p = action.params
+        self._ensure_connected()
         self.ensure_awake()
         try:
             if action.type == "tap":
