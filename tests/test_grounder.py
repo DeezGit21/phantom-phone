@@ -70,3 +70,41 @@ def test_openrouter_http_error_is_typed():
     g = _grounded_with(handler)
     with pytest.raises(GrounderError):
         g.decide("g", [], UiTree([], "a"), b"\x89PNG")
+
+
+def test_openrouter_retries_then_parses():
+    """A prose reply is corrected and re-asked; the goal still succeeds."""
+    good = json.dumps({"action": {"type": "tap", "params": {"x": 5, "y": 6}},
+                       "done": False, "thought": "tap"})
+    replies = ["I will press the delete key to remove digits.", good]
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        calls.append(payload)
+        return httpx.Response(200, json={"choices": [{"message": {"content": replies.pop(0)}}]})
+
+    g = _grounded_with(handler)
+    d = g.decide("g", [], UiTree([], "a"), b"\x89PNG")
+    assert d.action == Action.tap(5, 6)
+    assert len(calls) == 2
+    # the retry shows the model its bad reply and demands strict JSON
+    assert calls[1]["messages"][2]["role"] == "assistant"
+    assert "delete key" in calls[1]["messages"][2]["content"]
+    assert calls[1]["messages"][3]["content"].startswith("Your last reply was NOT valid JSON")
+
+
+def test_openrouter_retry_exhaustion_raises():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": [{"message": {"content": "no json here"}}]})
+
+    g = _grounded_with(handler)
+    calls = []
+    orig_post = g._post
+    def counting_post(url, headers, payload):
+        calls.append(1)
+        return orig_post(url, headers, payload)
+    g._post = counting_post  # type: ignore[method-assign]
+    with pytest.raises(GrounderError, match="unparseable"):
+        g.decide("g", [], UiTree([], "a"), b"\x89PNG")
+    assert len(calls) == 3  # initial ask + 2 corrective retries

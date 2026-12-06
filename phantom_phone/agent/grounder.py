@@ -30,6 +30,13 @@ Rules:
 - When the goal is achieved, set done=true and put a short summary in answer.
 - One action per response."""
 
+# Appended when the model's reply fails to parse as a decision object.
+CORRECTION_PROMPT = (
+    "Your last reply was NOT valid JSON for the decision schema "
+    '({"action": {...}, "done": bool, "answer": str, "thought": str}). '
+    "Reply again now with ONLY the JSON decision object, no markdown, no prose."
+)
+
 
 @dataclass
 class Decision:
@@ -89,20 +96,33 @@ class OpenRouterGrounder(Grounder):
                 ],
             },
         ]
-        try:
-            resp = self._post(
-                f"{self.base_url}/chat/completions",
-                {"Authorization": f"Bearer {self.api_key}"},
-                {"model": self.model, "messages": messages, "max_tokens": 2000},
-            )
-            resp.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise GrounderError(f"vision model unreachable: {exc}") from exc
-        try:
-            content = resp.json()["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, ValueError) as exc:
-            raise GrounderError(f"unexpected model response shape: {exc}") from exc
-        return _parse_decision(content)
+        # JSON-discipline retries: some models occasionally reply with prose
+        # (or truncated JSON) instead of the decision object. Re-ask with the
+        # bad reply visible before giving up. HTTP errors still fail fast.
+        last_exc: GrounderError | None = None
+        for attempt in range(1, 4):
+            try:
+                resp = self._post(
+                    f"{self.base_url}/chat/completions",
+                    {"Authorization": f"Bearer {self.api_key}"},
+                    {"model": self.model, "messages": messages, "max_tokens": 3000},
+                )
+                resp.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise GrounderError(f"vision model unreachable: {exc}") from exc
+            try:
+                content = resp.json()["choices"][0]["message"]["content"]
+            except (KeyError, IndexError, ValueError) as exc:
+                raise GrounderError(f"unexpected model response shape: {exc}") from exc
+            try:
+                return _parse_decision(content)
+            except GrounderError as exc:
+                last_exc = exc
+                messages = messages + [
+                    {"role": "assistant", "content": content},
+                    {"role": "user", "content": CORRECTION_PROMPT},
+                ]
+        raise last_exc
 
 
 def _context_text(goal: str, history: list[dict], tree: UiTree) -> str:
