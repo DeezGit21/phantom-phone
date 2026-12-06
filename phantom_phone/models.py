@@ -19,6 +19,10 @@ import string
 # or `--model` on the CLI.
 FALLBACK_MODEL = "google/gemini-3.5-flash-lite"
 
+# Default vision endpoint. Override: PHANTOM_PHONE_VISION_BASE_URL (e.g. a
+# local OpenAI-compatible server — Ollama / LM Studio / llama.cpp).
+DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
+
 MODELS: list[dict] = [
     {
         "slug": "qwen/qwen4-35b-a3b",
@@ -94,6 +98,13 @@ def default_model() -> str:
     return os.environ.get("PHANTOM_PHONE_VISION_MODEL", FALLBACK_MODEL)
 
 
+def default_base_url() -> str:
+    """Vision chat-completions base URL. Override with
+    PHANTOM_PHONE_VISION_BASE_URL to point the grounder at a local
+    OpenAI-compatible server; trailing slash trimmed."""
+    return os.environ.get("PHANTOM_PHONE_VISION_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
+
+
 def is_model_slug(value: object) -> bool:
     """True if value looks like an OpenRouter slug (vendor/model).
 
@@ -105,6 +116,17 @@ def is_model_slug(value: object) -> bool:
     if value.count("/") != 1 or "/" in value.split("/")[0] or not value.split("/")[1]:
         return False
     return all(c in _ALLOWED for c in value)
+
+
+def acceptable_model(value: object) -> bool:
+    """Model name the goal paths accept. Default (OpenRouter) endpoint:
+    vendor/model slugs. A custom PHANTOM_PHONE_VISION_BASE_URL may use the
+    local server's own naming (e.g. Ollama name:tag) — any non-empty
+    name without whitespace, up to 80 chars."""
+    if default_base_url() != DEFAULT_BASE_URL:
+        return (isinstance(value, str) and 0 < len(value) <= 80
+                and not any(c.isspace() for c in value))
+    return is_model_slug(value)
 
 
 def model_info(slug: str) -> dict | None:

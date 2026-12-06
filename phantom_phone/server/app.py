@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import Response
 
 from phantom_phone.phone.base import PhoneProvider
-from phantom_phone.models import MODELS, default_model, is_model_slug
+from phantom_phone.models import MODELS, default_model, default_base_url, acceptable_model
 from phantom_phone.protocol import Action, ActionResult, PhoneEvent, UiTree
 
 PROTOCOL_VERSION = "0.1"
@@ -113,7 +113,8 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
                 from phantom_phone.agent.loop import AgentLoop
 
                 model = goal_state.get("model") or default_model()
-                grounder = OpenRouterGrounder(model=model, api_key=os.environ["OPENROUTER_API_KEY"])
+                grounder = OpenRouterGrounder(model=model, api_key=os.environ["OPENROUTER_API_KEY"],
+                                               base_url=default_base_url())
 
                 def record(step_log) -> None:
                     act_dict = step_log.action.to_dict() if step_log.action is not None else None
@@ -183,8 +184,8 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
         except (TypeError, ValueError):
             raise HTTPException(status_code=422, detail="max_steps must be an int")
         model = (body or {}).get("model") or default_model()
-        if not is_model_slug(model):
-            raise HTTPException(status_code=422, detail="model must be an OpenRouter slug like vendor/model")
+        if not acceptable_model(model):
+            raise HTTPException(status_code=422, detail="model must be a vendor/model slug (or, with PHANTOM_PHONE_VISION_BASE_URL set, the local server name)")
 
         goal_state.update(running=True, paused=False, goal=goal, steps=[], ok=None, answer=None,
                           started=time.time(), finished=None,

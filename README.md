@@ -73,9 +73,10 @@ phantom-phone serve --host 127.0.0.1 --port 8765                # REST gateway f
 
 Set `PHANTOM_PHONE_VISION_MODEL` to swap the grounding VLM (default
 `google/gemini-3.5-flash-lite` via OpenRouter — fastest option that still
-grounds reliably). Which model to pick, what a step costs in time and money,
-and measured latencies: [docs/MODELS.md](docs/MODELS.md). Which model to pick, what a step
-costs in time and money, and measured latencies: [docs/MODELS.md](docs/MODELS.md).
+grounds reliably), or `PHANTOM_PHONE_VISION_BASE_URL` to run vision fully
+locally (Ollama / LM Studio / any OpenAI-compatible server). Which model to
+pick, what a step costs in time and money, and measured latencies:
+[docs/MODELS.md](docs/MODELS.md).
 
 ## Setup & pairing
 

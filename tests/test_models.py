@@ -5,7 +5,9 @@ from fastapi.testclient import TestClient
 import phantom_phone.agent.grounder as grounder_module
 import phantom_phone.models as models_module
 from phantom_phone.agent.grounder import Decision, FakeGrounder
-from phantom_phone.models import FALLBACK_MODEL, MODELS, default_model, is_model_slug
+from phantom_phone.models import (DEFAULT_BASE_URL, FALLBACK_MODEL, MODELS,
+                                    acceptable_model, default_base_url,
+                                    default_model, is_model_slug)
 from phantom_phone.phone.mock import MockProvider
 from phantom_phone.protocol import Action
 from phantom_phone.server.app import create_app
@@ -107,3 +109,52 @@ def test_unknown_but_slug_shaped_model_allowed(client, monkeypatch):
                             [Decision(action=None, done=True, answer="done")]))
     r = client.post("/goal", headers=auth(), json={"goal": "g", "model": "acme/new-hotness-9"})
     assert r.status_code == 200
+
+
+def test_default_base_url_env_override(monkeypatch):
+    monkeypatch.delenv("PHANTOM_PHONE_VISION_BASE_URL", raising=False)
+    assert default_base_url() == DEFAULT_BASE_URL
+    monkeypatch.setenv("PHANTOM_PHONE_VISION_BASE_URL", "http://localhost:11434/v1/")
+    assert default_base_url() == "http://localhost:11434/v1"
+
+
+def test_acceptable_model_default_endpoint(monkeypatch):
+    monkeypatch.delenv("PHANTOM_PHONE_VISION_BASE_URL", raising=False)
+    assert acceptable_model("vendor/model")
+    assert not acceptable_model("no-slash")
+
+
+def test_acceptable_model_local_endpoint(monkeypatch):
+    monkeypatch.setenv("PHANTOM_PHONE_VISION_BASE_URL", "http://localhost:11434/v1")
+    assert acceptable_model("qwen2.5-vl:7b")
+    assert not acceptable_model("has space")
+    assert not acceptable_model("")
+    assert not acceptable_model("x" * 90)
+
+
+def test_goal_accepts_local_model_name(client, monkeypatch):
+    monkeypatch.setenv("PHANTOM_PHONE_VISION_BASE_URL", "http://localhost:11434/v1")
+    monkeypatch.setattr(grounder_module, "OpenRouterGrounder",
+                        lambda **kw: FakeGrounder(
+                            [Decision(action=None, done=True, answer="done")]))
+    r = client.post("/goal", headers=auth(), json={"goal": "g", "model": "qwen2.5-vl:7b"})
+    assert r.status_code == 200
+
+
+def test_goal_rejects_sloppy_model_even_local(client, monkeypatch):
+    monkeypatch.setenv("PHANTOM_PHONE_VISION_BASE_URL", "http://localhost:11434/v1")
+    r = client.post("/goal", headers=auth(), json={"goal": "g", "model": "has space"})
+    assert r.status_code == 422
+
+
+def test_goal_worker_gets_base_url(client, monkeypatch):
+    monkeypatch.setenv("PHANTOM_PHONE_VISION_BASE_URL", "http://localhost:11434/v1")
+    captured = {}
+
+    def fake_grounder(model=None, api_key=None, base_url=None, **kw):
+        captured["base_url"] = base_url
+        return FakeGrounder([Decision(action=None, done=True, answer="done")])
+
+    monkeypatch.setattr(grounder_module, "OpenRouterGrounder", fake_grounder)
+    client.post("/goal", headers=auth(), json={"goal": "go"})
+    assert captured["base_url"] == "http://localhost:11434/v1"

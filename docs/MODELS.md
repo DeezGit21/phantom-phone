@@ -51,6 +51,26 @@ weakly-grounded models will tap wrong coordinates — the UI dump mitigates
 this (labels + bounds are in the prompt), but vision is what disambiguates
 overlapping/dynamic UI.
 
+## Local vision (no cloud)
+
+Any OpenAI-compatible chat-completions endpoint works — Ollama, LM Studio,
+llama.cpp's server:
+
+```bash
+ollama pull qwen2.5-vl:7b          # or your server's own model pull
+export PHANTOM_PHONE_VISION_BASE_URL=http://localhost:11434/v1
+export PHANTOM_PHONE_VISION_MODEL=qwen2.5-vl:7b
+export OPENROUTER_API_KEY=local     # goal paths require it set; a local endpoint ignores the value
+phantom-phone goal "open Contacts and read the first name"
+```
+
+With a custom base URL, model names use the local server's own naming
+(`name:tag` for Ollama) instead of `vendor/model` slugs — validation relaxes
+accordingly. Image payload rules are unchanged (the 480px JPEG below). Expect
+several seconds per vision call on a 12 GB-class GPU with a ~7B q4 model —
+zero marginal cost and fully offline, but not the ~1 s flash tier. The
+latency table below does not cover local servers; measure your own.
+
 ## Measured latencies (vision call, real screen, shrunk JPEG payload)
 
 2 runs each, trivial grounding task (identify current app):

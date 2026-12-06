@@ -7,7 +7,7 @@ import sys
 import time
 
 from phantom_phone.doctor import doctor as run_doctor, load_config
-from phantom_phone.models import default_model
+from phantom_phone.models import default_model, default_base_url
 from phantom_phone.phone.adb import AdbProvider
 from phantom_phone.phone.base import PhoneProvider
 
@@ -91,7 +91,7 @@ def cmd_goal(args) -> int:
         print("FAIL: OPENROUTER_API_KEY not set")
         return 1
     model = args.model or default_model()
-    grounder = OpenRouterGrounder(model=model, api_key=api_key)
+    grounder = OpenRouterGrounder(model=model, api_key=api_key, base_url=default_base_url())
     result = run_goal(build_provider(args), grounder, args.goal,
                       max_steps=args.max_steps, autonomy=args.autonomy)
     for s in result.steps:
