@@ -29,11 +29,18 @@ choice is mostly about vision quality and response latency.
 | `PHANTOM_PHONE_VISION_MODEL` | `google/gemini-3.5-flash-lite` | any OpenRouter slug with image input. |
 | `PHANTOM_PHONE_IMAGE_MAX_W` | `480` | screenshot re-encode width before the VLM call; `0` sends full-res PNG. |
 
-Override per run:
+Override per run (`--model` wins, then the env var, then the catalog default):
 
 ```bash
+phantom-phone goal "..." --model qwen/qwen4-35b-a3b
 PHANTOM_PHONE_VISION_MODEL=qwen/qwen4-35b-a3b phantom-phone goal "..."
 ```
+
+Per goal over the gateway: pass `"model": "<slug>"` in the `POST /goal`
+body. Any slug-shaped string (`vendor/model`) is accepted, so new models
+can be tried without a release. `GET /models` returns the catalog with
+measured latency and cost per entry — the desktop pane's model picker is
+built on it.
 
 For the always-on gateway, set it in the unit's `EnvironmentFile` and
 `systemctl --user restart phantom-phone-gateway`.

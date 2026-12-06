@@ -16,6 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import Response
 
 from phantom_phone.phone.base import PhoneProvider
+from phantom_phone.models import MODELS, default_model, is_model_slug
 from phantom_phone.protocol import Action, ActionResult, PhoneEvent, UiTree
 
 PROTOCOL_VERSION = "0.1"
@@ -74,6 +75,10 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
         tree: UiTree = provider.ui_tree()
         return tree.to_dict()
 
+    @app.get("/models", dependencies=[Depends(require_token)])
+    def models() -> dict:
+        return {"default": default_model(), "models": MODELS}
+
     @app.post("/action", dependencies=[Depends(require_token)])
     def action(body: dict) -> dict:
         try:
@@ -88,6 +93,7 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
         "answer": None, "started": None, "finished": None,
         "cancel_requested": False, "pause_requested": False,
         "history": [], "steps_done": 0, "autonomy": "autonomous", "max_steps": 15,
+        "model": None,
     }
 
     def _spawn_goal_worker() -> None:
@@ -96,7 +102,7 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
                 from phantom_phone.agent.grounder import OpenRouterGrounder
                 from phantom_phone.agent.loop import AgentLoop
 
-                model = os.environ.get("PHANTOM_PHONE_VISION_MODEL", "google/gemini-3.5-flash-lite")
+                model = goal_state.get("model") or default_model()
                 grounder = OpenRouterGrounder(model=model, api_key=os.environ["OPENROUTER_API_KEY"])
 
                 def record(step_log) -> None:
@@ -166,13 +172,17 @@ def create_app(provider: PhoneProvider, token: str | None) -> FastAPI:
             max_steps = int((body or {}).get("max_steps", 15))
         except (TypeError, ValueError):
             raise HTTPException(status_code=422, detail="max_steps must be an int")
+        model = (body or {}).get("model") or default_model()
+        if not is_model_slug(model):
+            raise HTTPException(status_code=422, detail="model must be an OpenRouter slug like vendor/model")
 
         goal_state.update(running=True, paused=False, goal=goal, steps=[], ok=None, answer=None,
                           started=time.time(), finished=None,
                           cancel_requested=False, pause_requested=False,
-                          history=[], steps_done=0, autonomy=autonomy, max_steps=max_steps)
+                          history=[], steps_done=0, autonomy=autonomy, max_steps=max_steps,
+                          model=model)
         _spawn_goal_worker()
-        return {"started": True, "goal": goal, "autonomy": autonomy}
+        return {"started": True, "goal": goal, "autonomy": autonomy, "model": model}
 
     @app.get("/goal/status", dependencies=[Depends(require_token)])
     def goal_status() -> dict:

@@ -7,6 +7,7 @@ import sys
 import time
 
 from phantom_phone.doctor import doctor as run_doctor, load_config
+from phantom_phone.models import default_model
 from phantom_phone.phone.adb import AdbProvider
 from phantom_phone.phone.base import PhoneProvider
 
@@ -89,7 +90,7 @@ def cmd_goal(args) -> int:
     if not api_key:
         print("FAIL: OPENROUTER_API_KEY not set")
         return 1
-    model = os.environ.get("PHANTOM_PHONE_VISION_MODEL", "google/gemini-3.5-flash-lite")
+    model = args.model or default_model()
     grounder = OpenRouterGrounder(model=model, api_key=api_key)
     result = run_goal(build_provider(args), grounder, args.goal,
                       max_steps=args.max_steps, autonomy=args.autonomy)
@@ -108,9 +109,12 @@ def cmd_goal(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="phantom-phone", description="Drive an Android phone for AI agents")
-    parser.add_argument("--adb", default=os.environ.get("PHONEPILOT_ADB", "adb"))
-    parser.add_argument("--connect", default=os.environ.get("PHONEPILOT_CONNECT"))
-    parser.add_argument("--serial", default=os.environ.get("PHONEPILOT_SERIAL"))
+    parser.add_argument("--adb", default=os.environ.get("PHANTOM_PHONE_ADB",
+                                                        os.environ.get("PHONEPILOT_ADB", "adb")))
+    parser.add_argument("--connect", default=os.environ.get("PHANTOM_PHONE_CONNECT",
+                                                              os.environ.get("PHONEPILOT_CONNECT")))
+    parser.add_argument("--serial", default=os.environ.get("PHANTOM_PHONE_SERIAL",
+                                                             os.environ.get("PHONEPILOT_SERIAL")))
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_setup = sub.add_parser("setup", help="one-command onboarding: discover, connect, save, self-test")
@@ -135,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
     p_goal.add_argument("goal")
     p_goal.add_argument("--max-steps", type=int, default=15)
     p_goal.add_argument("--autonomy", choices=["autonomous", "supervised"], default="autonomous")
+    p_goal.add_argument("--model", default=None,
+                        help="OpenRouter vision model slug (default: PHANTOM_PHONE_VISION_MODEL or catalog default)")
     p_goal.set_defaults(func=cmd_goal)
 
     p_serve = sub.add_parser("serve")
