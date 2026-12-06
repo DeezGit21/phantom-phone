@@ -68,6 +68,12 @@ def cmd_action(args) -> int:
     return 0 if result.ok else 1
 
 
+def cmd_mcp(args) -> int:
+    from phantom_phone.mcp import main as mcp_main
+
+    return mcp_main()
+
+
 def cmd_serve(args) -> int:
     import uvicorn
     from phantom_phone.server.app import create_app
@@ -147,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8765)
     p_serve.set_defaults(func=cmd_serve)
+
+    sub.add_parser("mcp", help="run the MCP stdio server (Claude Desktop, Hermes, Cursor, ...)").set_defaults(func=cmd_mcp)
 
     args = parser.parse_args(argv)
     try:

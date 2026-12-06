@@ -1,6 +1,6 @@
 # Phantom Phone
 
-**Your AI agent, driving a real Android phone — observe, decide, act, verify.**
+**Your AI agent, driving your Android phone — observe, decide, act, verify.**
 
 https://github.com/DeezGit21/phantom-phone/assets/demo.mp4
 
@@ -45,6 +45,11 @@ implementation:
    schema in [docs/INTEGRATE.md](docs/INTEGRATE.md).
 3. **As a library** — `AgentLoop(provider, grounder)` embeds in your own
    runtime; the loop never touches ADB directly, only the provider interface.
+4. **MCP** — `phantom-phone mcp` runs a stdio MCP server exposing the phone as
+   ten standard tools (`status`, `screenshot`, `ui_tree`, `tap`, `swipe`,
+   `text`, `key`, `launch`, `events`, `wake`) — one-line integration for
+   Claude Desktop, Hermes, Cursor, and any other MCP client
+   ([docs/INTEGRATE.md](docs/INTEGRATE.md)).
 
 ## Design principles
 
@@ -69,6 +74,7 @@ phantom-phone snap            # screenshot of the connected phone
 phantom-phone dump            # readable UI tree (labels + tap coordinates)
 phantom-phone goal "open YouTube and search for Hermes agent"   # autonomous loop (needs OPENROUTER_API_KEY)
 phantom-phone serve --host 127.0.0.1 --port 8765                # REST gateway for your own agent
+phantom-phone mcp                                               # stdio MCP server for Claude Desktop / Hermes / Cursor
 ```
 
 Set `PHANTOM_PHONE_VISION_MODEL` to swap the grounding VLM (default
@@ -107,6 +113,7 @@ Pass `--connect <ip>:<port>` if discovery can't see the phone.
 | Protocol models | `phantom_phone/protocol.py` | shared message types |
 | Phone providers | `phantom_phone/phone/` | ADB + mock implementations |
 | Gateway server | `phantom_phone/server/` | HTTP surface for any backend |
+| MCP server | `phantom_phone/mcp.py` | stdio tools for MCP clients |
 | Agent runtime | `phantom_phone/agent/` | perceive-act loop + VLM grounder |
 | Wire format | `docs/PROTOCOL.md` | the core artifact (v2-compatible) |
 
@@ -123,9 +130,8 @@ Pass `--connect <ip>:<port>` if discovery can't see the phone.
 
 v1 is live-tested end-to-end on a physical device (screenshot capture, UI-tree
 grounding, taps/typing/keys, autonomous goals with verification, pause/resume/
-cancel). See `docs/specs/` for the design. Roadmap: MCP server wrapper, Docker
-packaging, event-driven triggers via MacroDroid, KMP phone client, multi-app
-sessions.
+cancel). See `docs/specs/` for the design. Roadmap: Docker packaging,
+event-driven triggers via MacroDroid, KMP phone client, multi-app sessions.
 
 ## License
 

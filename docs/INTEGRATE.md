@@ -108,6 +108,33 @@ print(result.ok, result.answer)
 The loop consumes only the `PhoneProvider` interface — mock it, wrap it, or
 implement your own transport (that's what the v2 KMP client does).
 
+## Mode 4 — MCP clients (Claude Desktop, Hermes, Cursor, ...)
+
+`phantom-phone mcp` runs a stdio MCP server wrapping the local ADB provider
+directly — no gateway hop, no token, no extra dependencies. It exposes ten
+tools that mirror the CLI: `status`, `screenshot` (480px JPEG, returned as MCP
+image content), `ui_tree` (ids + labels + tap-target bounds), `tap`, `swipe`,
+`text`, `key`, `launch`, `events`, `wake`.
+
+Add it to an MCP client as a stdio command:
+
+```json
+{
+  "mcpServers": {
+    "phantom-phone": {
+      "command": "phantom-phone",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+(Or use the `phantom-phone-mcp` console script as the command directly.) The
+server reads the same env vars / saved config as the CLI, so a phone already
+paired by `phantom-phone setup` just works. There is no built-in goal loop in
+MCP mode — the client's own agent decides what to tap using the `ui_tree` /
+`screenshot` observations.
+
 ---
 
 ## Remote setups
@@ -120,5 +147,5 @@ internet as-is.
 
 ## Coming next
 
-- An MCP server wrapper (one-line integration for Claude Desktop/Code and other
-  MCP clients) — see the roadmap in the README.
+- Docker packaging, event-driven triggers via MacroDroid, the v2 KMP phone
+  client, multi-app sessions — see the roadmap in the README.
