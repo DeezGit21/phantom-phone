@@ -149,6 +149,17 @@ function PhonePane() {
     try { return localStorage.getItem('pp-model') || '' } catch (e) { return '' }
   })
   const sentRef = useRef(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [errDetail, setErrDetail] = useState(null)
+
+  // Inject the spin animation once (the pane host has no stylesheet hook).
+  useEffect(() => {
+    if (document.getElementById('pp-spin-style')) return
+    const s = document.createElement('style')
+    s.id = 'pp-spin-style'
+    s.textContent = '@keyframes pp-spin { to { transform: rotate(360deg) } } .pp-spin { display: inline-block; animation: pp-spin 0.7s linear infinite }'
+    document.head.appendChild(s)
+  }, [])
 
   const refresh = useCallback(async () => {
     try {
@@ -157,11 +168,14 @@ function PhonePane() {
         setImg(shot.dataUrl)
         setState('live')
         setUpdated(new Date().toLocaleTimeString())
+        setErrDetail(null)
       } else {
         setState('phone offline')
+        setErrDetail(shot && shot.error ? String(shot.error) : null)
       }
     } catch (e) {
       setState('gateway unreachable')
+      setErrDetail(e && e.message ? e.message : String(e))
     }
     try {
       const gs = await REST('/goal/status')
@@ -173,6 +187,14 @@ function PhonePane() {
       }
     } catch (e) { /* status is best-effort */ }
   }, [])
+
+  // Manual refresh: shows the spin + "refreshing…" feedback. The 2s auto-poll
+  // keeps using bare refresh() so the icon doesn't spin constantly.
+  const manualRefresh = useCallback(async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    try { await refresh() } finally { setRefreshing(false) }
+  }, [refresh, refreshing])
 
   useEffect(() => {
     refresh()
@@ -228,16 +250,35 @@ function PhonePane() {
               `Phantom Phone · ${state}`
             ] }),
           jsxs('span', {
-            style: { color: MUT, cursor: 'pointer' },
-            onClick: refresh,
-            children: [updated ? `upd ${updated}` : 'refresh', ' ↻']
+            style: { color: MUT, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' },
+            onClick: manualRefresh,
+            children: [
+              jsx('span', { className: refreshing ? 'pp-spin' : undefined, children: '↻' }),
+              refreshing ? 'refreshing…' : (updated ? `upd ${updated}` : 'refresh')
+            ]
           })
         ]
       }),
-      jsx('div', {
-        style: { flex: 1, minHeight: 0, background: PANEL, borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+      jsxs('div', {
+        style: { flex: 1, minHeight: 0, background: PANEL, borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' },
         children: img
-          ? jsx('img', { src: img, alt: 'phone screen', style: { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' } })
+          ? [jsx('img', {
+              src: img, alt: 'phone screen',
+              key: 'frame',
+              style: { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', opacity: state === 'live' ? 1 : 0.3, transition: 'opacity .3s' }
+            })].concat(state !== 'live' ? [jsxs('div', {
+              key: 'overlay',
+              style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '5px', textAlign: 'center', padding: '12px' },
+              children: [
+                jsx('span', { style: { color: SUB, fontSize: '13px', fontWeight: 600 }, children: state === 'connecting' ? 'connecting…' : state + ' — last frame' }),
+                state === 'phone offline'
+                  ? jsx('span', { style: { color: MUT, fontSize: '11px' }, children: 'check Wireless debugging on the phone, then tap ↻' })
+                  : null,
+                errDetail
+                  ? jsx('span', { style: { color: MUT, fontSize: '10px', maxWidth: '95%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, children: errDetail })
+                  : null
+              ]
+            })] : [])
           : jsx('span', { style: { color: MUT, fontSize: '13px' }, children: 'waiting for first frame…' })
       }),
       jsx(ModelPicker, { models, model, setModel }),
