@@ -17,13 +17,21 @@ import string
 # Shipped default. Per-machine override: PHANTOM_PHONE_VISION_MODEL in the
 # gateway's EnvironmentFile; per-goal override: `model` in the POST /goal body
 # or `--model` on the CLI.
-FALLBACK_MODEL = "google/gemini-3.5-flash-lite"
+FALLBACK_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 
 # Default vision endpoint. Override: PHANTOM_PHONE_VISION_BASE_URL (e.g. a
 # local OpenAI-compatible server — Ollama / LM Studio / llama.cpp).
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
 MODELS: list[dict] = [
+    {
+        "slug": "deepseek/deepseek-v4.1-flash-1017",
+        "label": "DeepSeek V4.1 Flash 1017",
+        "latency_s": "~1.1-1.4",
+        "cost_usd_per_m": 0.02,
+        "tested": "production",
+        "note": "shipped default; fastest mean + most consistent in the Dec 2026 grounding bench, #1 on OpenRouter",
+    },
     {
         "slug": "qwen/qwen4-35b-a3b",
         "label": "Qwen4 35B (A3B)",
@@ -46,7 +54,7 @@ MODELS: list[dict] = [
         "latency_s": "~1.1-1.5",
         "cost_usd_per_m": None,
         "tested": "production",
-        "note": "shipped default; fastest reliably-grounded option measured",
+        "note": "previous default; solid but ~0.9s slower than DeepSeek",
     },
     {
         "slug": "google/gemini-3.5-flash",

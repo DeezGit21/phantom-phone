@@ -26,7 +26,7 @@ choice is mostly about vision quality and response latency.
 | Setting | Default | Notes |
 |---|---|---|
 | `OPENROUTER_API_KEY` | — | required for `goal` (CLI) and `POST /goal` (gateway). Missing key → clean `503`/`FAIL`, never a hang. |
-| `PHANTOM_PHONE_VISION_MODEL` | `google/gemini-3.5-flash-lite` | any OpenRouter slug with image input. |
+| `PHANTOM_PHONE_VISION_MODEL` | `deepseek/deepseek-v4.1-flash-1017` | any OpenRouter slug with image input. |
 | `PHANTOM_PHONE_IMAGE_MAX_W` | `480` | screenshot re-encode width before the VLM call; `0` sends full-res PNG. |
 
 Override per run (`--model` wins, then the env var, then the catalog default):
@@ -77,7 +77,8 @@ latency table below does not cover local servers; measure your own.
 
 | Model | Latency | Notes |
 |---|---|---|
-| `google/gemini-3.5-flash-lite` **(default)** | **~1.1–1.5 s** | fastest *reliably* grounded option measured; default for that reason |
+| `deepseek/deepseek-v4.1-flash-1017` **(default)** | **~1.1–1.4 s** | #1 on OpenRouter (Dec 2026); fastest mean AND most consistent in our 3-run bench; ~$0.02/M in |
+| `google/gemini-3.5-flash-lite` | ~1.1–1.5 s | former default; solid, ~0.9 s slower than DeepSeek |
 | `qwen/qwen4-35b-a3b` | **~0.9–1.0 s** | fastest grounded run in the benchmark; worth trying via `PHANTOM_PHONE_VISION_MODEL` |
 | `xiaomi/mimo-v2.6-flash-mopd` | **~0.9 s** | tied fastest; single-task evidence only |
 | `google/gemini-3.5-flash` | ~2.0–2.4 s | previous default; better prose, no grounding win |
@@ -98,7 +99,7 @@ Fixed per-step overhead (adb, same setup, 3 runs each):
 | `uiautomator dump` (UI tree) | ~2.2 s |
 | tap/act + next observation | ~0.3 s |
 
-**Per-step wall clock with the default model: ~5 s** (screenshot + tree +
+**Per-step wall clock with the default model: ~4 s** (screenshot + tree +
 model + act). A 10-step goal completes in under a minute. The UI-tree dump —
 not the model — is the biggest fixed cost; skip-goal tasks that don't need
 grounding (fixed scripts, `snap`/`dump`/`tap` directly) don't pay it.

@@ -135,6 +135,52 @@ paired by `phantom-phone setup` just works. There is no built-in goal loop in
 MCP mode — the client's own agent decides what to tap using the `ui_tree` /
 `screenshot` observations.
 
+
+---
+
+## Mode 5 — MacroDroid (control over the internet, no ADB)
+
+Every mode above needs the phone paired over wireless-debugging ADB. MacroDroid
+(v6.2+) can invert that: its **AI Tool (MCP)** trigger turns the phone itself
+into an MCP *server*, delivered over the internet via Firebase Cloud Messaging.
+
+- Works over **cellular / any network** — no ADB, no LAN, no tailnet.
+- The tool call round trip is `AI app -> mcp.macrodroid.com -> FCM -> phone ->
+  macro runs -> reply`. Measured end-to-end: ~2-5 s.
+- Each macro = one tool: the macro name becomes the tool name, the trigger
+  description becomes the tool description, and **ADD PARAMETER** values
+  arrive in local variables (`{lv=name}`) before the macro runs.
+- The device MCP server URL is shown on the trigger config screen
+  (`https://mcp.macrodroid.com/<device-id>`). Treat it like a password — anyone
+  holding it can invoke your macros.
+
+Starter toolset that ships well (verified on a Samsung SM-F976U1, MacroDroid
+6.2.9):
+
+| Tool | Params | Reply |
+| --- | --- | --- |
+| `phone_status` | — | `Battery {battery} percent, {battery_status}` (magic text) |
+| `toggle_torch` | — | `Flashlight toggled` |
+| `open_app` | `app_name` (package) | `Launched {lv=app_name}` |
+| `open_url` | `url` | `Opened {lv=url}` |
+
+To wire it into an agent that only speaks stdio MCP, bridge the remote server
+with [`mcp-remote`](https://www.npmjs.com/package/mcp-remote):
+
+```bash
+npm i -g mcp-remote
+# Claude Desktop / any stdio MCP client:
+"command": "node",
+"args": ["<npm-global>/mcp-remote/dist/proxy.js",
+         "https://mcp.macrodroid.com/<your-device-id>"]
+```
+
+**Scope note:** tool calls transit Google and MacroDroid relays, so keep this
+mode to convenience actions (status, torch, app launch, open URL) — not
+sensitive ones. Full-screen autonomous driving still needs the ADB modes above;
+MacroDroid is the always-reachable fallback when the phone leaves the network.
+
+
 ---
 
 ## Remote setups
@@ -147,5 +193,6 @@ internet as-is.
 
 ## Coming next
 
-- Docker packaging, event-driven triggers via MacroDroid, the v2 KMP phone
-  client, multi-app sessions — see the roadmap in the README.
+- Docker packaging, the v2 KMP phone client, multi-app sessions — see the
+  roadmap in the README. (Event-driven triggers via MacroDroid shipped as
+  Mode 5 above.)

@@ -61,6 +61,12 @@ implementation:
    `text`, `key`, `launch`, `events`, `wake`) — one-line integration for
    Claude Desktop, Hermes, Cursor, and any other MCP client
    ([docs/INTEGRATE.md](docs/INTEGRATE.md)).
+5. **MacroDroid (cellular)** — no ADB at all: with the MacroDroid *AI Tool
+   (MCP)* trigger the phone itself becomes an MCP server reachable over the
+   internet (Firebase push), so the agent can reach it over cellular.
+   Verified starter tools: `phone_status`, `toggle_torch`, `open_app`,
+   `open_url`
+   ([Mode 5 in docs/INTEGRATE.md](docs/INTEGRATE.md#mode-5--macrodroid-control-over-the-internet-no-adb)).
 
 ## Design principles
 
@@ -92,7 +98,7 @@ phantom-phone mcp                                               # stdio MCP serv
 ```
 
 Set `PHANTOM_PHONE_VISION_MODEL` to swap the grounding VLM (default
-`google/gemini-3.5-flash-lite` via OpenRouter — fastest option that still
+`deepseek/deepseek-v4.1-flash-1017` via OpenRouter — fastest option that still
 grounds reliably), or `PHANTOM_PHONE_VISION_BASE_URL` to run vision fully
 locally (Ollama / LM Studio / any OpenAI-compatible server). Which model to
 pick, what a step costs in time and money, and measured latencies:
@@ -129,6 +135,7 @@ Pass `--connect <ip>:<port>` if discovery can't see the phone.
 | Phone providers | `phantom_phone/phone/` | ADB + mock implementations |
 | Gateway server | `phantom_phone/server/` | HTTP surface for any backend |
 | MCP server | `phantom_phone/mcp.py` | stdio tools for MCP clients |
+| MacroDroid mode | any agent + [MacroDroid](https://www.macrodroid.org/) | cellular fallback: status / torch / launch / open-URL tools over FCM |
 | Hermes plugin | `hermes-plugin/` | desktop pane + backend proxy |
 | Agent runtime | `phantom_phone/agent/` | perceive-act loop + VLM grounder |
 | Wire format | `docs/PROTOCOL.md` | the core artifact (v2-compatible) |
