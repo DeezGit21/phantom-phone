@@ -12,8 +12,10 @@ from __future__ import annotations
 import base64
 import json
 import os
+import subprocess
 import sys
 
+from phantom_phone.doctor import load_config, _list_devices
 from phantom_phone.phone.base import PhoneProvider
 from phantom_phone.protocol import Action, UiTree
 
@@ -75,7 +77,14 @@ def _need_str(args: dict, name: str) -> str:
 
 
 def _tool_status(provider: PhoneProvider, args: dict) -> list[dict]:
-    return [_text(json.dumps(provider.status(), default=str))]
+    st = provider.status()
+    # Never report an unreachable phone as a clean result (issue: with the
+    # device unresolved, `adb` fails with "more than one device/emulator" and
+    # the ok:false was swallowed into isError:false — an LLM reads that as
+    # "the screen is empty" and acts on a wrong picture of the phone).
+    if st.get("ok") is False:
+        raise RuntimeError(f"phone not reachable: {json.dumps(st, default=str)}")
+    return [_text(json.dumps(st, default=str))]
 
 
 def _tool_screenshot(provider: PhoneProvider, args: dict) -> list[dict]:
@@ -87,7 +96,19 @@ def _tool_screenshot(provider: PhoneProvider, args: dict) -> list[dict]:
 
 
 def _tool_ui_tree(provider: PhoneProvider, args: dict) -> list[dict]:
-    return [_text(_fmt_tree(provider.ui_tree()))]
+    tree = provider.ui_tree()
+    if not tree.elements:
+        # An empty tree is either a genuinely empty screen OR a failed dump on
+        # an unresolved device — distinguish the two before answering.
+        st = provider.status()
+        if st.get("ok") is False:
+            raise RuntimeError(
+                "ui dump produced nothing because the device is unreachable: "
+                + (st.get("error") or json.dumps(st, default=str))
+            )
+        return [_text(_fmt_tree(tree)
+                      + "\n  (no elements — if the screen is not actually empty, retry or use the screenshot tool)")]
+    return [_text(_fmt_tree(tree))]
 
 
 def _run_action(provider: PhoneProvider, act: Action) -> list[dict]:
@@ -142,7 +163,7 @@ _O = {"type": "object", "properties": {}}
 TOOL_SPECS = [
     {
         "name": "status",
-        "description": "Phone status: connection, battery, current app/activity.",
+        "description": "Phone status: connection, battery, current app/activity. Errors when the phone is unreachable.",
         "inputSchema": _O,
         "handler": _tool_status,
     },
@@ -303,7 +324,11 @@ def serve(provider: PhoneProvider, stream_in=None, stream_out=None) -> None:
 
 
 def build_mcp_provider() -> PhoneProvider:
-    """Same provider resolution as the CLI (env vars, then saved config)."""
+    """Same provider resolution as the CLI (env vars, then saved config).
+
+    The MCP consumer is an LLM, so ambiguity must be refused at startup with a
+    clear error — never resolved silently by adb's arbitrary device pick.
+    """
     if os.environ.get("PHANTOM_PHONE_MOCK"):
         from phantom_phone.phone.mock import MockProvider
 
@@ -318,12 +343,29 @@ def build_mcp_provider() -> PhoneProvider:
                 }
             }
         )
-    from phantom_phone.doctor import load_config
+
     from phantom_phone.phone.adb import AdbProvider
 
+    serial = os.environ.get("PHANTOM_PHONE_SERIAL") or os.environ.get("ANDROID_SERIAL") or ""
     connect = os.environ.get("PHANTOM_PHONE_CONNECT") or load_config().get("connect")
-    serial = os.environ.get("PHANTOM_PHONE_SERIAL") or ""
     adb_path = os.environ.get("PHANTOM_PHONE_ADB", "adb")
+    if not serial and not connect:
+        try:
+            devices = _list_devices(adb_path)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"FAIL: cannot list adb devices ({exc})", file=sys.stderr)
+            raise SystemExit(2) from exc
+        if len(devices) > 1:
+            print(f"FAIL: multiple adb devices attached ({', '.join(devices)});", file=sys.stderr)
+            print("  pick one and restart the server with PHANTOM_PHONE_SERIAL (or", file=sys.stderr)
+            print("  ANDROID_SERIAL, or PHANTOM_PHONE_CONNECT=<ip:port>) set.", file=sys.stderr)
+            raise SystemExit(2)
+        if len(devices) == 1:
+            serial = devices[0]
+        else:
+            print("FAIL: no adb device attached — enable Wireless debugging on the phone,", file=sys.stderr)
+            print("  pair if needed, or set PHANTOM_PHONE_CONNECT=<ip:port>.", file=sys.stderr)
+            raise SystemExit(2)
     return AdbProvider(serial=serial, adb_path=adb_path, connect=connect)
 
 

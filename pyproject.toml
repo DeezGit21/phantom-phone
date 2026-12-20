@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "phantom-phone"
-version = "0.1.4"
+version = "0.1.5"
 description = "Protocol-first framework that lets any AI agent see and drive an Android phone"
 readme = "README.md"
 requires-python = ">=3.10"

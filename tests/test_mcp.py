@@ -3,6 +3,7 @@ import base64
 import io
 import json
 
+import pytest
 from PIL import Image
 
 from phantom_phone.mcp import TOOL_SPECS, handle_message, serve
@@ -170,3 +171,104 @@ def test_serve_stdio_roundtrip():
     assert len(lines) == 2  # notification and garbage get no response
     assert lines[0]["result"]["serverInfo"]["name"] == "phantom-phone"
     assert "YouTube" in lines[1]["result"]["content"][0]["text"]
+
+
+# --- issue: MCP tools return isError:false with empty results when the device
+# --- cannot be resolved (multi-device hosts) -------------------------------
+
+
+class _Down:
+    """Stands in for AdbProvider on an unresolved/multi-device host."""
+
+    def status(self):
+        return {"device": "adb", "battery_pct": None, "current_app": "",
+                "activity": "", "ok": False,
+                "error": "screencap failed: error: more than one device/emulator"}
+
+    def ui_tree(self):
+        from phantom_phone.protocol import UiTree
+        return UiTree(elements=[], activity="")
+
+
+def test_status_unreachable_is_tool_error():
+    result = _call(_Down(), "status")
+    assert result["isError"] is True
+    assert "more than one device" in result["content"][0]["text"]
+
+
+def test_ui_tree_empty_on_unreachable_device_is_tool_error():
+    result = _call(_Down(), "ui_tree")
+    assert result["isError"] is True
+    assert "unreachable" in result["content"][0]["text"]
+
+
+def test_ui_tree_empty_but_alive_is_not_an_error():
+    p = MockProvider({"video": {"activity": "video", "package": "com.youtube", "elements": []}},
+                     start="video")
+    result = _call(p, "ui_tree")
+    assert result["isError"] is False
+    assert "no elements" in result["content"][0]["text"]
+
+
+def _clear_device_env(monkeypatch):
+    for var in ("PHANTOM_PHONE_MOCK", "PHANTOM_PHONE_SERIAL", "ANDROID_SERIAL",
+                "PHANTOM_PHONE_CONNECT", "PHANTOM_PHONE_ADB"):
+        monkeypatch.delenv(var, raising=False)
+
+
+def test_build_mcp_provider_refuses_ambiguous_devices(monkeypatch, capsys):
+    import phantom_phone.mcp as mcp
+
+    _clear_device_env(monkeypatch)
+    monkeypatch.setattr(mcp, "load_config", lambda: {})
+    monkeypatch.setattr(mcp, "_list_devices", lambda adb: ["192.168.1.177:5555", "192.168.1.25:35013"])
+    with pytest.raises(SystemExit) as exc:
+        mcp.build_mcp_provider()
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "multiple adb devices" in err
+    assert "PHANTOM_PHONE_SERIAL" in err
+
+
+def test_build_mcp_provider_uses_sole_attached_device(monkeypatch):
+    import phantom_phone.mcp as mcp
+    from phantom_phone.phone import adb as adb_mod
+
+    _clear_device_env(monkeypatch)
+    monkeypatch.setattr(mcp, "load_config", lambda: {})
+    monkeypatch.setattr(mcp, "_list_devices", lambda adb: ["solo:5555"])
+    made = {}
+
+    class FakeProvider:
+        def __init__(self, serial="", adb_path="adb", connect=None):
+            made.update(serial=serial, connect=connect, adb_path=adb_path)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(adb_mod, "AdbProvider", FakeProvider)
+    mcp.build_mcp_provider()
+    assert made == {"serial": "solo:5555", "connect": None, "adb_path": "adb"}
+
+
+def test_build_mcp_provider_env_serial_wins_over_listing(monkeypatch):
+    import phantom_phone.mcp as mcp
+    from phantom_phone.phone import adb as adb_mod
+
+    _clear_device_env(monkeypatch)
+    monkeypatch.setenv("PHANTOM_PHONE_SERIAL", "pinned:1234")
+    monkeypatch.setattr(mcp, "load_config", lambda: {})
+    monkeypatch.setattr(mcp, "_list_devices",
+                        lambda adb: pytest.fail("must not list devices when a serial is pinned"))
+    made = {}
+
+    class FakeProvider:
+        def __init__(self, serial="", adb_path="adb", connect=None):
+            made.update(serial=serial, connect=connect)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(adb_mod, "AdbProvider", FakeProvider)
+    mcp.build_mcp_provider()
+    assert made["serial"] == "pinned:1234"

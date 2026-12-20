@@ -7,7 +7,7 @@ import sys
 import time
 
 from phantom_phone.doctor import doctor as run_doctor, load_config
-from phantom_phone.models import default_model, default_base_url
+from phantom_phone.models import default_model, default_base_url, DEFAULT_BASE_URL
 from phantom_phone.phone.adb import AdbProvider
 from phantom_phone.phone.base import PhoneProvider
 
@@ -16,18 +16,20 @@ def build_provider(args: argparse.Namespace) -> PhoneProvider:
     connect = getattr(args, "connect", None)
     serial = getattr(args, "serial", None) or ""
     if not connect and not serial:
-        # fall back to the endpoint saved by `doctor --connect`
-        connect = load_config().get("connect")
+        # fall back to the endpoint (or pinned serial) saved by `doctor`/`setup`
+        cfg = load_config()
+        connect = cfg.get("connect")
+        serial = serial or cfg.get("serial", "")
     return AdbProvider(serial=serial, adb_path=args.adb, connect=connect)
 
 
 def cmd_doctor(args) -> int:
-    return run_doctor(connect=args.connect, adb_path=args.adb)
+    return run_doctor(connect=getattr(args, "connect", None), adb_path=args.adb)
 
 
 def cmd_setup(args) -> int:
     from phantom_phone.doctor import setup as run_setup
-    return run_setup(connect=args.connect, adb_path=args.adb)
+    return run_setup(connect=getattr(args, "connect", None), adb_path=args.adb)
 
 
 def cmd_snap(args) -> int:
@@ -92,12 +94,18 @@ def cmd_goal(args) -> int:
     from phantom_phone.agent.grounder import OpenRouterGrounder
     from phantom_phone.agent.loop import run_goal
 
-    api_key = os.environ.get("OPENROUTER_API_KEY")
-    if not api_key:
+    base_url = default_base_url()
+    api_key = os.environ.get("OPENROUTER_API_KEY") or ""
+    if not api_key and base_url == DEFAULT_BASE_URL:
         print("FAIL: OPENROUTER_API_KEY not set")
+        print("  (set it, or point PHANTOM_PHONE_VISION_BASE_URL at a local")
+        print("   OpenAI-compatible server — Ollama / LM Studio / llama.cpp — where no key is needed)")
         return 1
+    if not api_key:
+        print(f"local vision endpoint ({base_url}) — OPENROUTER_API_KEY not required")
+        api_key = "local"
     model = args.model or default_model()
-    grounder = OpenRouterGrounder(model=model, api_key=api_key, base_url=default_base_url())
+    grounder = OpenRouterGrounder(model=model, api_key=api_key, base_url=base_url)
     result = run_goal(build_provider(args), grounder, args.goal,
                       max_steps=args.max_steps, autonomy=args.autonomy)
     for s in result.steps:
@@ -113,6 +121,17 @@ def cmd_goal(args) -> int:
     return 0 if result.ok else 1
 
 
+def _add_device_args(p: argparse.ArgumentParser) -> None:
+    """Device-selection flags ON the subcommand itself (issue: the README and
+    the tool's own pairing instructions print `doctor --connect`, which the
+    global-only flag rejected). SUPPRESS defaults keep a global flag's value
+    when the subcommand-level one is absent — a bare `default=None` here would
+    clobber `phantom-phone --connect X setup`."""
+    p.add_argument("--adb", default=argparse.SUPPRESS, help="adb binary path")
+    p.add_argument("--connect", default=argparse.SUPPRESS, help="phone ip:port or mDNS name")
+    p.add_argument("--serial", default=argparse.SUPPRESS, help="adb serial (USB, or multi-device hosts)")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="phantom-phone", description="Drive an Android phone for AI agents")
     parser.add_argument("--adb", default=os.environ.get("PHANTOM_PHONE_ADB",
@@ -124,21 +143,31 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_setup = sub.add_parser("setup", help="one-command onboarding: discover, connect, save, self-test")
-    p_setup.add_argument("--connect", default=None, help="phone ip:port (otherwise discovered via mDNS)")
+    _add_device_args(p_setup)
     p_setup.set_defaults(func=cmd_setup)
 
-    sub.add_parser("doctor").set_defaults(func=cmd_doctor)
-    sub.add_parser("snap").set_defaults(func=cmd_snap)
-    sub.add_parser("dump").set_defaults(func=cmd_dump)
+    p_doctor = sub.add_parser("doctor", help="check adb, pairing state, device reachability")
+    _add_device_args(p_doctor)
+    p_doctor.set_defaults(func=cmd_doctor)
+
+    p_snap = sub.add_parser("snap", help="save a screenshot PNG")
+    _add_device_args(p_snap)
+    p_snap.set_defaults(func=cmd_snap)
+
+    p_dump = sub.add_parser("dump", help="print the UI tree")
+    _add_device_args(p_dump)
+    p_dump.set_defaults(func=cmd_dump)
 
     p_tap = sub.add_parser("tap")
     p_tap.add_argument("x", type=int)
     p_tap.add_argument("y", type=int)
+    _add_device_args(p_tap)
     p_tap.set_defaults(func=cmd_action)
 
     for name, dest in (("text", "value"), ("key", "value"), ("app", "value")):
         p = sub.add_parser(name)
         p.add_argument(dest)
+        _add_device_args(p)
         p.set_defaults(func=cmd_action)
 
     p_goal = sub.add_parser("goal")
@@ -147,14 +176,17 @@ def main(argv: list[str] | None = None) -> int:
     p_goal.add_argument("--autonomy", choices=["autonomous", "supervised"], default="autonomous")
     p_goal.add_argument("--model", default=None,
                         help="OpenRouter vision model slug (default: PHANTOM_PHONE_VISION_MODEL or catalog default)")
+    _add_device_args(p_goal)
     p_goal.set_defaults(func=cmd_goal)
 
     p_serve = sub.add_parser("serve")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8765)
+    _add_device_args(p_serve)
     p_serve.set_defaults(func=cmd_serve)
 
-    sub.add_parser("mcp", help="run the MCP stdio server (Claude Desktop, Hermes, Cursor, ...)").set_defaults(func=cmd_mcp)
+    p_mcp = sub.add_parser("mcp", help="run the MCP stdio server (Claude Desktop, Hermes, Cursor, ...)")
+    p_mcp.set_defaults(func=cmd_mcp)
 
     args = parser.parse_args(argv)
     try:

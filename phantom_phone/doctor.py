@@ -58,17 +58,15 @@ def doctor(connect: str | None = None, adb_path: str | None = None) -> int:
         return 1
 
     print(f"adb: {adb}")
-    proc = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=30)
-    devices = [ln.split()[0] for ln in proc.stdout.strip().splitlines()[1:] if ln.strip()]
+    _print_mdns(adb)
+    devices = _list_devices(adb)
     cfg = load_config()
     endpoint = connect or cfg.get("connect")
 
     if not devices and endpoint:
         print(f"trying adb connect {endpoint} ...")
-        proc2 = subprocess.run([adb, "connect", endpoint], capture_output=True, text=True, timeout=30)
-        print(proc2.stdout.strip() or proc2.stderr.strip())
-        proc = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=30)
-        devices = [ln.split()[0] for ln in proc.stdout.strip().splitlines()[1:] if ln.strip()]
+        print(_adb_connect(adb, endpoint))
+        devices = _list_devices(adb)
 
     if devices:
         print(f"device(s): {', '.join(devices)}")
@@ -82,9 +80,43 @@ def doctor(connect: str | None = None, adb_path: str | None = None) -> int:
     print(PAIRING_INSTRUCTIONS)
     return 1
 
+def _adb_connect(adb: str, endpoint: str) -> str:
+    """`adb connect` output, with a hung connect (unroutable host) reported
+    as a message instead of a traceback."""
+    try:
+        proc = subprocess.run([adb, "connect", endpoint], capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return f"adb connect {endpoint}: timed out after 30s (host unreachable?)"
+    return proc.stdout.strip() or proc.stderr.strip() or "done"
+
+
 def _list_devices(adb: str) -> list[str]:
-    proc = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=30)
-    return [ln.split()[0] for ln in proc.stdout.strip().splitlines()[1:] if ln.strip()]
+    """Serials of devices in the connected ``device`` state.
+
+    offline/unauthorized/recovery entries are ignored — they cannot answer a
+    self-test, and counting them made setup "succeed" against a dead device.
+    """
+    try:
+        proc = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    out = []
+    for ln in proc.stdout.strip().splitlines()[1:]:
+        parts = ln.split()
+        if len(parts) >= 2 and parts[1] == "device":
+            out.append(parts[0])
+    return out
+
+
+def _print_mdns(adb: str) -> None:
+    """Never let 'zero mDNS services' be silent: a doctor/setup run must
+    distinguish 'mDNS found nothing' (network/OS problem) from 'mDNS is fine
+    and the phone simply is not advertising' (wrong network, debugging off)."""
+    services = discover_mdns(adb)
+    if services:
+        print(f"mDNS: {len(services)} wireless-debugging endpoint(s) advertised")
+    else:
+        print("mDNS: 0 services advertised (wireless debugging off, or phone not on this network)")
 
 
 def discover_mdns(adb: str) -> list[tuple[str, str]]:
@@ -110,7 +142,10 @@ def discover_mdns(adb: str) -> list[tuple[str, str]]:
 
 def _try_connect(adb: str, endpoint: str) -> str:
     """`adb connect` and return its output; empty string means 'already connected'."""
-    proc = subprocess.run([adb, "connect", endpoint], capture_output=True, text=True, timeout=30)
+    try:
+        proc = subprocess.run([adb, "connect", endpoint], capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return f"timed out after 30s (host unreachable?)"
     return (proc.stdout or "") + (proc.stderr or "")
 
 
@@ -128,11 +163,14 @@ def setup(connect: str | None = None, adb_path: str | None = None) -> int:
     endpoint = connect
     devices = _list_devices(adb)
     services = discover_mdns(adb)
+    if services:
+        print(f"mDNS: {len(services)} wireless-debugging endpoint(s) advertised")
+    else:
+        print("mDNS: 0 services advertised (wireless debugging off, or phone not on this network)")
 
     if not devices:
         tried = False
         if services:
-            print(f"mDNS: {len(services)} wireless-debugging endpoint(s) advertised")
             for name, addr in services:
                 out = _try_connect(adb, name).strip()
                 print(f"adb connect {name}: {out or 'already connected'}")
@@ -169,6 +207,59 @@ def setup(connect: str | None = None, adb_path: str | None = None) -> int:
         return 1
     print(f"device(s): {', '.join(devices)}")
 
+    from phantom_phone.phone.adb import AdbProvider
+
+    # Resolve the ONE device setup targets. On multi-device hosts adb without
+    # -s dies with "more than one device/emulator", which used to be swallowed
+    # and reported as "Setup complete" (issue: silent success on TV-box hosts).
+    serial: str | None = None
+    if endpoint and endpoint in devices:
+        serial = endpoint
+    elif len(devices) == 1:
+        serial = devices[0]
+    elif len(devices) > 1:
+        print("multiple adb devices attached — probing each for the phone ...")
+        for cand in devices:
+            st = AdbProvider(serial=cand, adb_path=adb, connect=None).status()
+            if st.get("ok") is not False:
+                serial = cand
+                print(f"  {cand}: answered — using it")
+                break
+            print(f"  {cand}: no answer ({st.get('error') or 'status not ok'})")
+        if serial is None:
+            print("FAIL: multiple adb devices are attached and none passed the status probe.")
+            print("Pick the phone explicitly and run setup again:")
+            print("  phantom-phone setup --connect <phone-ip>:<port>")
+            print("  (or --serial <serial>; devices seen: " + ", ".join(devices) + ")")
+            return 1
+
+    # self-test: status + screenshot through the real provider path, always
+    # pinned with -s so a second attached device cannot poison the run
+    provider = AdbProvider(serial=serial or "", adb_path=adb, connect=None)
+    st = provider.status()
+    status_ok = st.get("ok") is not False
+    if status_ok:
+        print(f"self-test: status ok (device={st.get('device')}, battery={st.get('battery_pct')}%)")
+    else:
+        print(f"FAIL: status self-test failed: {st.get('error') or st}")
+    screenshot_ok = False
+    try:
+        png = provider.screenshot()
+        screenshot_ok = True
+        print(f"self-test: screenshot ok ({len(png)} bytes)")
+    except Exception as exc:  # noqa: BLE001 — setup reports, it doesn't crash
+        print(f"FAIL: screenshot self-test failed: {exc}")
+
+    if not (status_ok and screenshot_ok):
+        # Nothing is saved and the exit code is non-zero: a script or agent
+        # must be able to tell setup failed (issue: exit 0 + "Setup complete"
+        # with no endpoint saved).
+        print("\nSetup FAILED — the self-test did not pass, so nothing was saved.")
+        print("  1. On the phone check Settings > Developer options > Wireless debugging is on")
+        print("  2. Then run:  phantom-phone setup --connect <phone-ip>:<port>")
+        print("     (the 'IP address & Port' line is on that same Wireless debugging screen)")
+        return 1
+
     cfg = load_config()
     if endpoint:
         cfg["connect"] = endpoint
@@ -176,20 +267,10 @@ def setup(connect: str | None = None, adb_path: str | None = None) -> int:
         kind = ("port-independent mDNS name (survives phone reboots)"
                 if "._adb-tls" in endpoint else "ip:port endpoint")
         print(f"saved {kind} -> {CONFIG_PATH}")
-
-    # self-test: status + screenshot through the real provider path
-    from phantom_phone.phone.adb import AdbProvider
-    provider = AdbProvider(serial="", adb_path=adb, connect=endpoint)
-    st = provider.status()
-    if not st.get("ok", False):
-        print(f"WARN: status check incomplete: {st.get('error') or st}")
-    else:
-        print(f"self-test: status ok (device={st.get('device')}, battery={st.get('battery_pct')}%)")
-    try:
-        png = provider.screenshot()
-        print(f"self-test: screenshot ok ({len(png)} bytes)")
-    except Exception as exc:  # noqa: BLE001 — setup reports, it doesn't crash
-        print(f"WARN: screenshot self-test failed: {exc}")
+    elif serial:
+        cfg["serial"] = serial
+        save_config(cfg)
+        print(f"saved device serial '{serial}' -> {CONFIG_PATH} (pins snap/dump/goal to it)")
 
     print("\nSetup complete. Next steps:")
     print("  phantom-phone snap                          # take a screenshot")
